@@ -123,6 +123,29 @@ remains `commands/individual/canonical-dispatcher.ini`, so existing replacement
 instructions and integrations remain compatible. `canonical` is the historical
 namespace, not a CopyQ requirement.
 
+## Options considered and not used
+
+**A scanner such as Betterleaks instead of the password guess (December 2026).**
+A scanner recognizes the formats of real keys, so it leaves far more harmless text
+alone. But passwords copied by themselves have no format to recognize, and more of
+them would be saved. It is also another program to install and update. On the same
+made-up samples:
+
+| | Harmless copies hidden or left out, of 96 | Secrets caught, of 80 |
+|---|---|---|
+| This filter before December 2026 | 53 | 76 |
+| This filter now | 36 | 75 |
+| Betterleaks 2.0.3 with a few extra rules | 1 | 61 |
+
+Most of the 36 are IDs copied by themselves, which a notification offers to save.
+Leaving out lone text that looks like a password or key is deliberate, so the guess
+stays, with exceptions for 40-character commit IDs and ordinary file names. Bare UUIDs
+stay excluded because some services issue API keys in that form.
+
+**Translation in the suite (December 2026).** Translate to English needed an Azure
+account with a payment card, and no clearly better engine for Hebrew was found. The
+free offline models that were tried changed meanings, such as the day of the week.
+
 ## Choose one safety handler
 
 - **Integrated setup:** install Clipboard Router. This preserves the existing
