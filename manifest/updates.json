@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "updated": "2026-12-25T11:05:41Z",
-  "digest": "c473210f2c7f966841fbcc64cd1e73b44716d94d09d68385670bcec399220582",
+  "updated": "2026-12-25T11:15:09Z",
+  "digest": "e0391580fa11c71138a555289b8d258eabeda00ac8bd17cafb0afe4bf7a8ee09",
   "commands": {
     "canonical.dispatcher": {
       "name": "Clipboard Router",

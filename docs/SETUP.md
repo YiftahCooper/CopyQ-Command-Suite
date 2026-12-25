@@ -7,7 +7,7 @@ history. It needs no Node.js, npm or Pester.
 
 ## Before you open it
 
-- Windows and **CopyQ 16.0.0**, running as your normal Windows user. Setup looks
+- Windows and **CopyQ 16.0.0**. If it is not running, Setup offers to start it. Setup looks
   for `copyq.exe` in PATH, then in `Program Files\CopyQ`, then in the per-user
   folder `%LOCALAPPDATA%\Programs\CopyQ`.
 - [PowerShell 7.2 or newer](https://github.com/PowerShell/PowerShell), available as `pwsh.exe`.
@@ -42,7 +42,7 @@ stay as they are. After you agree, it saves a backup, installs, reads the comman
 back from CopyQ and checks them. The message at the top says how it went.
 
 If it asks you to restart CopyQ, exit CopyQ completely and start it again. Undo
-works only after that. Setup never closes CopyQ for you.
+works only after that. Setup never closes CopyQ.
 
 ### What the Status column means
 
@@ -53,7 +53,7 @@ works only after that. Setup never closes CopyQ for you.
   Protection (Standalone)** also show it when they are not first in CopyQ's list.
 - **Not installed**: CopyQ does not have it.
 - **Not checked**: Setup could not read your commands, usually because CopyQ is not
-  running. Start it and press **Check for updates**.
+  running. The blue button then says **Start CopyQ**.
 - **No longer in the suite**: it came from this suite, which has since dropped it.
   **Update all** removes it, and so does ticking it. Nothing removes it silently.
 - **switched off**: you disabled it in CopyQ. An update leaves it off.

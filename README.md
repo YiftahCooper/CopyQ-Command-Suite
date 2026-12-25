@@ -17,7 +17,7 @@ There are **17 commands**, available separately or in bundles, plus a secret-pro
 
 **The setup assistant is optional.** It installs and updates the commands for you, keeps your shortcuts, and can undo what it did. You can also [import the same commands by hand](#install-commands-manually). The commands do not need the assistant afterward.
 
-You need **CopyQ 16.0.0** running and [PowerShell 7.2 or newer](https://github.com/PowerShell/PowerShell). Run setup from your normal Windows account, not as administrator.
+You need **CopyQ 16.0.0** and [PowerShell 7.2 or newer](https://github.com/PowerShell/PowerShell). Run setup from your normal Windows account, not as administrator.
 
 1. Download this repository with GitHub's **Code → Download ZIP** and extract it, or clone it with Git. Keep the folder together.
 2. Double-click **[CopyQ-Setup.cmd](CopyQ-Setup.cmd)**. The top of the window says where you stand, for example **2 updates are ready**, and the list shows every command, what it does, how to use it, whether it is up to date, and when it was last updated.

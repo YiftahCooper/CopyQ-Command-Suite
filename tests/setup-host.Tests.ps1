@@ -52,6 +52,25 @@ Describe 'Setup profiles and package boundary' {
             (New-CopyQSetupContext -Root $root).Executable | Should Be ([IO.Path]::GetFullPath($exe))
         }finally{$env:PATH,$env:ProgramFiles,$env:LOCALAPPDATA=$saved}
     }
+    It 'starts CopyQ and waits until it answers' {
+        $saved=@($env:COPYQ_SETTINGS_PATH,$env:COPYQ_ITEM_DATA_PATH)
+        $env:COPYQ_SETTINGS_PATH=Join-Path $TestDrive 'start-settings';$env:COPYQ_ITEM_DATA_PATH=Join-Path $TestDrive 'start-items'
+        $context=New-CopyQSetupContext -Root (Split-Path -Parent $PSScriptRoot) -Session ('cqst-'+[guid]::NewGuid().ToString('N').Substring(0,8)) -StateRoot (Join-Path $TestDrive 'state')
+        # On the invisible desktop, so that no window opens in front of anybody.
+        Mock Open-CopyQSetupServer -ModuleName CopyQ.Setup {$global:setupStarted=Start-IsolatedCopyQServer -Executable $Context.Executable -Session $Context.Session}
+        try{
+            {Get-CopyQSetupSnapshot $context} | Should Throw 'COPYQ_REQUEST_FAILED'
+            Start-CopyQSetupServer $context
+            (Get-CopyQSetupSnapshot $context).native | Should Match 'Command'
+            Mock Open-CopyQSetupServer -ModuleName CopyQ.Setup {}
+            $context.Session+='-none'
+            {Start-CopyQSetupServer $context -TimeoutSeconds 1} | Should Throw 'COPYQ_START_FAILED'
+        }finally{
+            if($global:setupStarted){$context.Session=$context.Session -replace '-none$';Invoke-CopyQSetupProcess $context @('exit') | Out-Null;[void]$setupStarted.WaitForExit(5000)}
+            Remove-Variable setupStarted -Scope Global -ErrorAction SilentlyContinue
+            $env:COPYQ_SETTINGS_PATH,$env:COPYQ_ITEM_DATA_PATH=$saved
+        }
+    }
     It 'reports a CopyQ that is not running by its exit code, not by the broken input pipe' {
         $context=New-CopyQSetupContext -Root (Split-Path -Parent $PSScriptRoot) -Session ('cqst-'+[guid]::NewGuid().ToString('N').Substring(0,8)) -StateRoot (Join-Path $TestDrive 'state')
         {Get-CopyQSetupSnapshot $context} | Should Throw 'COPYQ_REQUEST_FAILED'

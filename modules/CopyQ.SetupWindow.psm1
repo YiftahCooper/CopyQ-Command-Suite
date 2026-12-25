@@ -112,7 +112,9 @@ function Get-CopyQProblem([string] $Reason) {
         '; rollback: refused-drift;' {return New-CopyQMessage 'The installation failed' @('CopyQ now has neither your previous commands nor the new ones, so Setup left them alone. Look at them in CopyQ (F6).','Your previous commands are saved in before.ini, in the folder named in More > Technical details.')}
         '; rollback: unverified;' {return New-CopyQMessage 'The installation failed' @('Setup could not confirm which commands CopyQ has now. Make sure CopyQ is running, then use More > Undo the last installation.')}
         'COPYQ_NOT_INSTALLED' {return New-CopyQMessage 'CopyQ is not installed' @('Install CopyQ 16.0.0 and start it, then press Check for updates. If it is in an unusual folder, add that folder to PATH and open Setup again.')}
-        'COPYQ_REQUEST_FAILED|COPYQ_TIMEOUT' {return New-CopyQMessage 'CopyQ is not answering' @('Setup could not read your commands, so it does not know whether they are up to date.','Start CopyQ as your normal Windows user, then press Check for updates.')}
+        'COPYQ_REQUEST_FAILED' {return New-CopyQMessage 'CopyQ is not running' @('Setup needs it to see which commands you have. Press Start CopyQ.')}
+        'COPYQ_TIMEOUT' {return New-CopyQMessage 'CopyQ is not answering' @('Setup could not read your commands, so it does not know whether they are up to date.','Exit CopyQ and start it again, then press Check for updates.')}
+        'COPYQ_START_FAILED' {return New-CopyQMessage 'CopyQ did not start' @('Start it yourself, for example from the Start menu. Then press Check for updates.')}
         'COPYQ_16_REQUIRED' {return New-CopyQMessage 'This needs CopyQ 16.0.0' @('You have another version of CopyQ. Nothing was changed.')}
         'DEPENDENCIES_MISSING' {return New-CopyQMessage 'A tool is missing' @($quoted,'Nothing was changed. Install the tool (More > Help says where to get it), or untick the command.')}
         'PROTECTION_CONFLICT' {return New-CopyQMessage 'Choose one protection command' @('Tick either Clipboard Router or Secret Protection (Standalone), not both. Show Frequent needs Clipboard Router.')}
@@ -143,6 +145,7 @@ function Invoke-CopyQStep([scriptblock] $Step) {
     $script:ui.Busy=$true;$script:ui.Form.UseWaitCursor=$true;$script:ui.Controls.Enabled=$false;$script:ui.CheckButton.Enabled=$false
     try {& $Step} catch {
         $script:ui.Details=$_.Exception.Message
+        if ($_.Exception.Message -ceq 'COPYQ_REQUEST_FAILED') {$script:ui.NotRunning=$true}
         Show-CopyQMessage (Get-CopyQProblem $_.Exception.Message)
     } finally {
         $script:ui.Busy=$false;$script:ui.Form.UseWaitCursor=$false;$script:ui.Controls.Enabled=$true;$script:ui.CheckButton.Enabled=$true
@@ -198,7 +201,8 @@ function Sort-CopyQRows {
 
 # Reads CopyQ again and shows where every command stands.
 function Update-CopyQRows {
-    try {$status=Get-CopyQSetupStatus (Get-CopyQContext)} catch {
+    try {$status=Get-CopyQSetupStatus (Get-CopyQContext);$script:ui.NotRunning=$false} catch {
+        $script:ui.NotRunning=$_.Exception.Message -ceq 'COPYQ_REQUEST_FAILED'
         foreach ($row in $script:ui.Grid.Rows) {Set-CopyQRow $row 'unknown' $null ''}
         throw
     }
@@ -232,7 +236,9 @@ function Show-CopyQOverview {
 
 function Update-CopyQButtons {
     $ticked=@(Get-CopyQTicked);$button=$script:ui.ApplyButton
-    if ($ticked.Count) {
+    if ($script:ui.NotRunning) {
+        $button.Text='Start CopyQ';$button.Enabled=$true
+    } elseif ($ticked.Count) {
         $kinds=@($ticked | ForEach-Object {if ($_.Tag.Kind -eq 'none') {'Install'} elseif ($_.Tag.Kind -eq 'retired') {'Remove'} else {'Update'}} | Sort-Object -Unique)
         $button.Text="$(if ($kinds.Count -eq 1) {$kinds[0]} else {'Install or update'}) $(Format-CopyQCount $ticked.Count)..."
         $button.Enabled=$true
@@ -279,6 +285,13 @@ function Confirm-CopyQChange([string] $Title, [string] $Text, [string] $Action) 
     $page=[Windows.Forms.TaskDialogPage]::new();$page.Caption='CopyQ Command Suite';$page.Heading=$Title;$page.Text=$Text;$page.AllowCancel=$true
     $go=[Windows.Forms.TaskDialogButton]::new($Action);$page.Buttons.Add($go);$page.Buttons.Add([Windows.Forms.TaskDialogButton]::Cancel);$page.DefaultButton=$go
     [Windows.Forms.TaskDialog]::ShowDialog($script:ui.Form,$page) -eq $go
+}
+
+function Open-CopyQ {
+    Show-CopyQMessage (New-CopyQMessage 'Starting CopyQ...' @('This can take a few seconds.'))
+    Start-CopyQSetupServer (Get-CopyQContext) {[Windows.Forms.Application]::DoEvents()}
+    Update-CopyQRows
+    Show-CopyQOverview
 }
 
 function Start-CopyQChange {
@@ -451,7 +464,7 @@ function New-CopyQSetupWindow([string] $Root, [switch] $JustUpdated) {
     $bottom.Controls.Add($more,0,0);$bottom.Controls.Add($clear,1,0);$bottom.Controls.Add($apply,2,0);$body.Controls.Add($bottom,0,2)
 
     $script:ui=@{Form=$form;Grid=$grid;Title=$title;Text=$text;Controls=$body;CheckButton=$check;ApplyButton=$apply;ClearButton=$clear;SortBox=$sort;Menu=@{};Bold=[Drawing.Font]::new($form.Font,'Bold')
-        Package=$package;Context=$null;Online=$(if ($JustUpdated) {'newest'});LastProfile=$null;LastDone='';NeedsRestart=$false;Details='';Busy=$false;Loading=$true;Restart=$false}
+        Package=$package;Context=$null;Online=$(if ($JustUpdated) {'newest'});LastProfile=$null;LastDone='';NeedsRestart=$false;Details='';Busy=$false;Loading=$true;Restart=$false;NotRunning=$false}
 
     $menu=[Windows.Forms.ContextMenuStrip]::new()
     foreach ($entry in @(
@@ -474,7 +487,7 @@ function New-CopyQSetupWindow([string] $Root, [switch] $JustUpdated) {
     $more.ContextMenuStrip=$menu
     $more.Add_Click({param($sender) $sender.ContextMenuStrip.Show($sender,[Drawing.Point]::new(0,0),[Windows.Forms.ToolStripDropDownDirection]::AboveRight)})
     $check.Add_Click({Invoke-CopyQStep {Start-CopyQUpdateCheck}})
-    $apply.Add_Click({Invoke-CopyQStep {Start-CopyQChange}})
+    $apply.Add_Click({Invoke-CopyQStep {if ($script:ui.NotRunning) {Open-CopyQ} else {Start-CopyQChange}}})
     $clear.Add_Click({Invoke-CopyQStep {Set-CopyQTicks {$false}}})
     $sort.Add_SelectedIndexChanged({Sort-CopyQRows})
     $grid.Add_SortCompare({param($sender,$event)

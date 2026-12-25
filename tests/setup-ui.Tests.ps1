@@ -79,7 +79,8 @@ Describe 'What the Setup window says' {
     }
     It 'tells problems apart and names the shortcut or tool' {
         (Get-Problem 'COPYQ_NOT_INSTALLED').Title | Should Be 'CopyQ is not installed'
-        (Get-Problem 'COPYQ_REQUEST_FAILED').Title | Should Be 'CopyQ is not answering'
+        (Get-Problem 'COPYQ_REQUEST_FAILED').Title | Should Be 'CopyQ is not running'
+        (Get-Problem 'COPYQ_TIMEOUT').Title | Should Be 'CopyQ is not answering'
         (Get-Problem 'COPYQ_SCRIPT_FAILED').Title | Should Be 'Setup stopped'
         (Get-Problem 'SHORTCUT_CONFLICT: ctrl+z is used by "Mine" and "Undo Delete"').Text | Should Match 'ctrl\+z is used by "Mine"'
         (Get-Problem 'PROFILE_SHORTCUT_INVALID: Ctrl+Fooo').Text | Should Match 'shortcut: Ctrl\+Fooo'
@@ -91,7 +92,7 @@ Describe 'The Setup window' {
     BeforeEach {
         # What the fake CopyQ has, and what the window asked it to do. Global, because
         # the replacements below run inside the modules.
-        $global:setupFake=@{Inventory=@();Status=@{};Needs=@{};Confirm=$true;Asked=@();Requests=@();Installs=0;Checks=0;BridgeError='';InstallError='';CheckError='';Check=@{definitionsVerified=$true;helpersPassed=$true;dependencyChecksRun=$true;missingDependencies=@();helperChecks=@()};Update=$null;Pulled=0;Opened=@()}
+        $global:setupFake=@{Inventory=@();Status=@{};Needs=@{};Confirm=$true;Asked=@();Requests=@();Installs=0;Checks=0;Started=0;StartError='';BridgeError='';InstallError='';CheckError='';Check=@{definitionsVerified=$true;helpersPassed=$true;dependencyChecksRun=$true;missingDependencies=@();helperChecks=@()};Update=$null;Pulled=0;Opened=@()}
         Mock Invoke-CopyQSetupProcess -ModuleName CopyQ.Setup {'CopyQ Clipboard Manager v16.0.0'}
         Mock Get-CopyQSetupDependencyStatus -ModuleName CopyQ.Setup {[pscustomobject]@{ready=$true;missingDependencies=@($Ids | ForEach-Object {$setupFake.Needs[$_]} | Where-Object {$_});needs=$setupFake.Needs}}
         Mock Invoke-CopyQSetupBridge -ModuleName CopyQ.Setup {
@@ -106,6 +107,7 @@ Describe 'The Setup window' {
         Mock Test-CopyQSetupInstallation -ModuleName CopyQ.SetupWindow {$setupFake.Checks++;if($setupFake.CheckError){throw $setupFake.CheckError};[pscustomobject]$setupFake.Check}
         Mock Get-CopyQSetupUpdate -ModuleName CopyQ.SetupWindow {if($setupFake.Update -is [string]){throw $setupFake.Update};$setupFake.Update}
         Mock Update-CopyQSetupPackage -ModuleName CopyQ.SetupWindow {$setupFake.Pulled++}
+        Mock Start-CopyQSetupServer -ModuleName CopyQ.SetupWindow {$setupFake.Started++;if($setupFake.StartError){throw $setupFake.StartError};$setupFake.BridgeError=''}
         Mock Start-Process -ModuleName CopyQ.SetupWindow {$setupFake.Opened+=$FilePath}
         $script:ui=& $window {param($root) New-CopyQSetupWindow $root} $root
         function Open-Window {& $window {Invoke-CopyQStep {Update-CopyQRows;Show-CopyQOverview}};if($ui.Title.Text -eq 'Setup stopped'){throw $ui.Details}}
@@ -261,13 +263,29 @@ Describe 'The Setup window' {
     }
     It 'says when CopyQ does not answer, without guessing about the commands' {
         Use-Installed 'canonical.dispatcher' 'update';Open-Window
-        $setupFake.BridgeError='COPYQ_REQUEST_FAILED';Open-Window
+        $setupFake.BridgeError='COPYQ_TIMEOUT';Open-Window
         $ui.Title.Text | Should Be 'CopyQ is not answering'
         (Get-Row 'canonical.dispatcher').Cells['Status'].Value | Should Be 'Not checked'
         $ui.ApplyButton.Enabled | Should Be $false;$ui.CheckButton.Enabled | Should Be $true
         $ui.ApplyButton.Text | Should Be 'Commands not checked';$ui.Text.Text | Should Match 'does not know whether they are up to date'
         $setupFake.BridgeError='';$setupFake.Status['canonical.dispatcher']='current';$setupFake.Update=[pscustomobject]@{available=$false;updated=[datetime]'2026-12-25';changed=@()};Push $ui.CheckButton
         $ui.ApplyButton.Text | Should Be 'Nothing to update'
+    }
+    It 'offers to start CopyQ when it is not running, and then reads the commands' {
+        Use-Installed 'canonical.dispatcher' 'update'
+        $setupFake.BridgeError='COPYQ_REQUEST_FAILED';Open-Window
+        $ui.Title.Text | Should Be 'CopyQ is not running';$ui.ApplyButton.Text | Should Be 'Start CopyQ'
+        $setupFake.Started | Should Be 0
+        # Ticking a command cannot help while CopyQ is closed.
+        (Get-Row 'canonical.dispatcher').Cells['Pick'].Value=$true;$ui.ApplyButton.Text | Should Be 'Start CopyQ'
+        $setupFake.StartError='COPYQ_START_FAILED';Push $ui.ApplyButton
+        $ui.Title.Text | Should Be 'CopyQ did not start';$ui.ApplyButton.Text | Should Be 'Start CopyQ'
+        $setupFake.StartError='';Push $ui.ApplyButton
+        $setupFake.Started | Should Be 2;$setupFake.Installs | Should Be 0
+        $ui.Title.Text | Should Be '1 update is ready';$ui.ApplyButton.Text | Should Be 'Update 1 command...'
+        # It can also close while the window is open.
+        $setupFake.BridgeError='COPYQ_REQUEST_FAILED';Push $ui.ApplyButton
+        $ui.ApplyButton.Text | Should Be 'Start CopyQ';$setupFake.Installs | Should Be 0
     }
     It 'loads saved choices, skips retired commands and refuses unknown ones' {
         Open-Window

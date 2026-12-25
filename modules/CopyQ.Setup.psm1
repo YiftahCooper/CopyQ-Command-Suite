@@ -153,6 +153,26 @@ function Invoke-CopyQSetupBridge($Context, $Request) {
 
 function Get-CopyQSetupSnapshot($Context) { Invoke-CopyQSetupBridge $Context @{action='snapshot'} }
 
+# Through the Windows shell, as if the user opened CopyQ: it stays open after Setup closes.
+function Open-CopyQSetupServer($Context) {
+    $start=[Diagnostics.ProcessStartInfo]::new($Context.Executable)
+    $start.UseShellExecute=$true; $start.WorkingDirectory=Split-Path -Parent $Context.Executable
+    if ($Context.Session) { $start.ArgumentList.Add('-s'); $start.ArgumentList.Add($Context.Session) }
+    [Diagnostics.Process]::Start($start).Dispose()
+}
+
+function Start-CopyQSetupServer($Context, [scriptblock] $WhileWaiting = {}, [int] $TimeoutSeconds = 30) {
+    try { Open-CopyQSetupServer $Context } catch { throw ('COPYQ_START_FAILED: ' + $_.Exception.Message) }
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try { Invoke-CopyQSetupProcess $Context @('eval','1') | Out-Null; return } catch {
+            if ($_.Exception.Message -notin 'COPYQ_REQUEST_FAILED','COPYQ_TIMEOUT') { throw }
+        }
+        if ($clock.Elapsed.TotalSeconds -gt $TimeoutSeconds) { throw 'COPYQ_START_FAILED' }
+        for ($i=0; $i -lt 10; $i++) { & $WhileWaiting; Start-Sleep -Milliseconds 20 }
+    }
+}
+
 # The commands in CopyQ, which of them this package would change, and which
 # suite commands need a tool that is not on this PC.
 function Get-CopyQSetupStatus($Context) {
