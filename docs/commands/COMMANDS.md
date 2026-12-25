@@ -10,7 +10,7 @@ Each file below is a separate import through CopyQ's command dialog (`F6` → **
 Frequent indexing.** It runs when you copy, not when you select a menu action.
 "Router" refers to choosing a CopyQ tab, not a network connection. Install this
 for the integrated workflow; do not also install Secret Protection (Standalone).
-Rendering, OCR, translation and Moonlander remain separate commands.
+Rendering, OCR and Moonlander remain separate commands.
 
 - Download: [commands/individual/canonical-dispatcher.ini](../../commands/individual/canonical-dispatcher.ini)
 - Activation: first automatic command, with an empty Format filter, on clipboard changes.
@@ -34,7 +34,7 @@ See [one-time save, expiry and privacy details](../../README.md#save-an-ignored-
 
 `Artifacts` requires a strong signal: a JSON object/array with at least two entries, a structured multiline PowerShell or shell command, a command transcript, multiple timestamped or level-prefixed log lines, a stack trace/backtrace, a unified diff, or a configuration block with at least three entries that is not source code. A standalone path, `git status`, a one-line PowerShell command, a short identifier, an ordinary URL, normal prose, and normal Markdown prose stay outside `Artifacts`. Bare `#` headings and `>` quotations do not count as shell prompts; transcripts need an unambiguous prompt such as `$` followed by a space and a command, `PS C:\work>`, or `user@host:~#`.
 
-Standalone guessing is limited to 10–150 characters with no whitespace and at least two of lowercase letters, uppercase letters and digits, with existing URL/path/version exceptions. A single uppercase initial followed entirely by lowercase letters (for example, `Collegiate`) does not trigger that guess. This is a shape exemption, not proof that the text is a word or is safe. Bare 32–128-character hexadecimal values and bare UUID-shaped values remain excluded, including harmless identifiers with that shape. Unlabeled UUIDs in documents and ordinary URLs remain intact. JSON objects and arrays bypass only the generic whole-item guess, not embedded credential detection or password-manager concealment metadata. Whitespace-free calls such as `getUser("main")`, single markup elements and numeric settings such as `max_tokens=4096` also bypass the guess unless they contain random-looking text or a credential-like setting name. Recognized credentials longer than 150 characters remain protected. These rules process new clipboard events, not historical entries.
+Standalone guessing is limited to 10–150 characters with no whitespace and at least two of lowercase letters, uppercase letters and digits, with existing URL/path/version exceptions. A single uppercase initial followed entirely by lowercase letters (for example, `Collegiate`) does not trigger that guess. This is a shape exemption, not proof that the text is a word or is safe. File names without spaces that end in a common extension are kept, and so are bare hexadecimal values of exactly 40 characters in one letter case, the shape of a Git commit ID; a key of that shape is therefore saved too. Other bare 32–128-character hexadecimal values and bare UUID-shaped values remain excluded, including harmless identifiers with that shape. Unlabeled UUIDs in documents and ordinary URLs remain intact. JSON objects and arrays bypass only the generic whole-item guess, not embedded credential detection or password-manager concealment metadata. Whitespace-free calls such as `getUser("main")`, single markup elements and numeric settings such as `max_tokens=4096` also bypass the guess unless they contain random-looking text or a credential-like setting name. Recognized credentials longer than 150 characters remain protected. These rules process new clipboard events, not historical entries.
 
 Image-bearing copies bypass only standalone password guessing for their companion text. This covers image MIME types, Qt image data, and native Windows PNG/bitmap formats such as those supplied by WhatsApp. Image bytes and other formats pass to the existing image handler, with no frequency counting, secret warning, or text-only save action for an opaque label. Explicit credentials, embedded credential redaction, and password-manager concealment still take precedence; a plain-text copy of the same label remains subject to normal secret checks. This shared rule applies to both protection variants and does not scan text inside image pixels.
 
@@ -117,20 +117,8 @@ of the router. It leaves tab organisation and frequency features to other tools.
 - Behaviour: passes the selected PNG directly to Tesseract and copies detected English/Hebrew text. Resolves the executable under `%ProgramFiles%\Tesseract-OCR` first, then checks directories in `PATH`, before launching an existing file.
 - Strength: operates on the selected CopyQ image instead of opening a screenshot crosshair or language prompt.
 - Limitation: the default language model is `eng+heb`; low-quality images can return no text. Failures use `OCR_NOT_FOUND`, `OCR_NO_PNG`, `OCR_NO_TEXT`, or `OCR_FAILED`. Success replaces the clipboard with text; it does not replace the selected image in the history view.
-- Privacy: local only. Azure and a translation subscription are not required.
+- Privacy: local only.
 - Dependencies: CopyQ 16, Tesseract OCR, Tesseract eng, and Tesseract heb.
-
-## Translation
-
-### Translate to English
-
-- Download: [commands/individual/translate-to-english.ini](../../commands/individual/translate-to-english.ini)
-- Activation: context menu on a selected text item.
-- Behaviour: sends the selected text to Azure Translator, decodes the UTF-8 result, and copies the English translation.
-- Strength: works with Hebrew and other Unicode input without opening a browser.
-- Limitation: requires local configuration and a working Azure subscription. Static failures include `TRANSLATE_NOT_CONFIGURED`, `TRANSLATE_AUTH_FAILED`, `TRANSLATE_REGION_FAILED`, `TRANSLATE_RATE_LIMITED`, `TRANSLATE_EMPTY`, and `TRANSLATE_FAILED`.
-- Privacy: the selected source text is sent to Azure; neither source nor result is logged locally by the helper.
-- Dependencies: CopyQ 16, PowerShell 7, and Azure Translator.
 
 ## Data and search
 

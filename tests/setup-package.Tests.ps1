@@ -9,9 +9,9 @@ Describe 'Setup release ZIP' {
         $actual=@(Get-ChildItem $extract -Recurse -File | ForEach-Object {[IO.Path]::GetRelativePath($extract,$_.FullName).Replace('\','/')})
         @(Compare-Object $expected $actual).Count | Should Be 0
         Import-Module (Join-Path $extract 'modules/CopyQ.Setup.psm1') -Force
-        (Get-CopyQSetupPackage $extract).Catalog.Count | Should Be 19
+        (Get-CopyQSetupPackage $extract).Catalog.Count | Should Be 18
         $view=& (Join-Path $extract 'scripts/Setup-CopyQ.ps1') -UiSmokeTest
-        $view.Commands | Should Be 19
+        $view.Commands | Should Be 18
         $again=& (Join-Path $root 'scripts/Build-SetupPackage.ps1') -OutputDirectory $TestDrive
         $again.Sha256 | Should Be $result.Sha256
     }

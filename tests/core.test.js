@@ -250,6 +250,24 @@ test("restores conservative opaque-secret protection with structured exemptions"
   assert.equal(isHighConfidenceSecret("COPYQ-1234"), false);
 });
 
+test("saves a commit ID or an ordinary file name copied alone, and nothing that only resembles one", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  for (const text of [commit, commit.toUpperCase(), `  ${commit}\n`, "WhatsAppImage123.jpeg", "Invoice_2026-12.PDF", "IMG_20261225_101500.jpg",
+    "CopyQ-Setup-3f2a9c.zip", "backup2026.tar.gz", "Song01.mp3", "setup-ui.Tests.ps1", "Dockerfile2.yaml", "\u05d7\u05e9\u05d1\u05d5\u05e0\u05d9\u05ea2026A.pdf"]) {
+    assert.equal(isHighConfidenceSecret(text), false, text);
+    assert.notEqual(routeContent({ text }).action, "ignored", text);
+  }
+  for (const text of [commit.slice(1), commit + "0", commit.slice(0, 39) + "G", commit.slice(0, 20) + commit.slice(20).toUpperCase(),
+    "Opaque.Password123", "Opaque123.pdfx", "Pass123!@.pdf", "Pass?123.pdf", "0123456789abcdef0123456789abcdef", "a".repeat(64),
+    "550e8400-e29b-41d4-a716-446655440000", "ghp_abcdefghijklmnopqrstuvwxyz1234567890"]) {
+    assert.equal(isHighConfidenceSecret(text), true, text);
+  }
+  assert.equal(isHighConfidenceSecret(commit, ["Clipboard Viewer Ignore"]), true);
+  assert.equal(isHighConfidenceSecret("Invoice_2026-12.pdf", ["Clipboard Viewer Ignore"]), true);
+  assert.equal(routeContent({ text: "ghp_abcdefghijklmnopqrstuvwxyz1234567890.txt" }).redactedText, "[REDACTED].txt");
+  assert.equal(routeContent({ text: `API_KEY=${commit}` }).action, "ignored");
+});
+
 test("routes BIG only at the exact 5000-character threshold", () => {
   assert.equal(routeContent({ text: "a".repeat(4999) }).action, "default");
   assert.equal(routeContent({ text: "a".repeat(5000) }).action, "big");
@@ -265,7 +283,7 @@ test("secret checks precede image and CopyQ metadata passthrough", () => {
 test("image copies retain opaque labels without treating them as standalone passwords", () => {
   const windowsFormats = ["PNG", "Format17", "HTML Format", "UniformResourceLocatorW", "Chromium internal source RFH token", "Chromium internal source URL", "Bitmap", "DeviceIndependentBitmap"];
   const imageFormats = [windowsFormats, ["image/png"], ["application/x-qt-image"], ['application/x-qt-windows-mime;value="PNG"'], ['application/x-qt-windows-mime;value="DeviceIndependentBitmap"']];
-  for (const text of ["123e4567-e89b-42d3-a456-426614174000", "a1b2".repeat(16), "WhatsAppImage123.jpeg"]) {
+  for (const text of ["123e4567-e89b-42d3-a456-426614174000", "a1b2".repeat(16), "WhatsAppImage123"]) {
     assert.equal(core.route({ text }).action, "ignored", "text-only values still use password guessing");
     for (const formats of imageFormats) {
       assert.deepEqual(core.route({ text, formats }), { action: "passthrough", frequencyEligible: false });
@@ -529,7 +547,7 @@ test("candidate contains the accepted utility set without Moonlander shortcuts",
   const commands = buildCandidate().commands;
   const byIdentity = new Map(commands.map((entry) => [entry.internalId, entry]));
   [
-    "canonical.html-sanitizer", "canonical.dispatcher", "canonical.translate-en",
+    "canonical.html-sanitizer", "canonical.dispatcher",
     "canonical.markdown-render", "canonical.pygments-highlight", "canonical.ocr",
     "canonical.copy-json", "canonical.paste-json", "canonical.regex-search", "canonical.smart-title",
     "canonical.toggle-case", "canonical.show-frequent", "canonical.copy-and-search",

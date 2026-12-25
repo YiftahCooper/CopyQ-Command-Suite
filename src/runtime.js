@@ -6,7 +6,6 @@ module.exports = {
   undoableDeleteListenerBody: require("./runtime/move-to-trash"),
   undoDeleteBody: require("./runtime/undo-delete"),
   htmlSanitizerBody: require("./runtime/sanitize-html"),
-  translateBody: require("./runtime/translate"),
   markdownBody: require("./runtime/render-markdown"),
   pygmentsBody: require("./runtime/highlight-code"),
   ocrBody: require("./runtime/ocr"),

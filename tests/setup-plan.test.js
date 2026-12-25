@@ -37,6 +37,15 @@ test('does not adopt Moonlander lookalikes, altered scripts or commands owned by
   assert.deepEqual(setup.commandIdentities([{...legacyTitle,internalId:'user.title'}]), ['user.title']);
 });
 
+test('a selected command that is already the same is left exactly as it is', () => {
+  const loose = c => serialize({...c,cmd:c.cmd.replace(/\r/g,'')});
+  const mine = {...undo,cmd:undo.cmd+'\r'}, guard = {...router,cmd:router.cmd+'\r'};
+  const result = setup.plan([guard,mine],[router,undo],loose,{});
+  assert.deepEqual(result.unchanged,[router.internalId,undo.internalId]);
+  assert.equal(result.commands[0],guard);
+  assert.equal(result.commands[1],mine);
+});
+
 test('selected legacy Moonlander is updated once while unselected native commands stay untouched', () => {
   const replacement = require('../src/moonlander-commands').buildMoonlanderCommands()[0];
   const custom = {name:'Custom',cmd:'copyq: 1'};
@@ -46,7 +55,8 @@ test('selected legacy Moonlander is updated once while unselected native command
   assert.deepEqual(updated.added, []);
   assert.deepEqual(updated.updated, ['moonlander.smart-title']);
   assert.equal(updated.commands.length, 2);
-  assert.equal(updated.commands[0], replacement);
+  // The shortcut keeps the spelling CopyQ gave it.
+  assert.deepEqual(updated.commands[0], {...replacement,shortcuts:[],globalShortcuts:['f13']});
   assert.equal(updated.commands[1], custom);
   assert.equal(legacyTitle.internalId, undefined);
   assert.deepEqual(setup.plan(updated.commands,[replacement],serialize,{}).unchanged, ['moonlander.smart-title']);
@@ -89,21 +99,37 @@ test('only the selected protection alternative replaces the incompatible handler
   assert.deepEqual(p.replacedProtection,[router.internalId]);
   assert.deepEqual(p.commands.map(x=>x.name),['Secret Protection','Mine']);
 });
-test('deferring translation preserves its complete native object and Moonlander while updating the router', () => {
-  const translation = {internalId:'canonical.translate-en', name:'Translate to English',
-    cmd:'private installed helper', enable:true, re:/^KEEP$/, globalShortcuts:[]};
+test('unselected commands keep their complete native objects while the router is updated', () => {
+  const other = {internalId:'canonical.ocr', name:'Copy Text in Image', cmd:'old', enable:true, re:/^KEEP$/, globalShortcuts:[]};
   const moonlander = {name:'Moonlander: Smart Title Case', cmd:'existing companion', globalShortcuts:['F13']};
   const disabled = {name:'Old URL handler', cmd:'existing vendor', enable:false};
-  const before = [{...router,cmd:'old'}, translation, moonlander, disabled];
+  const before = [{...router,cmd:'old'}, other, moonlander, disabled];
   const original = serialize(before);
   const p = setup.plan(before,[router],serialize,{});
   assert.deepEqual(p.updated,['canonical.dispatcher']);
   assert.equal(p.preserved,3);
-  assert.deepEqual(p.commands.slice(1),[translation,moonlander,disabled]);
-  assert.equal(p.commands[1],translation);
-  assert.equal(p.commands[2],moonlander);
-  assert.equal(p.commands[3],disabled);
+  [other,moonlander,disabled].forEach((entry,index)=>assert.equal(p.commands[index+1],entry));
   assert.equal(serialize(before),original);
+});
+test('only a retired command that was asked for is removed', () => {
+  const retired = {internalId:'canonical.gone', name:'Gone', cmd:'x'}, mine = {name:'Mine', cmd:'y'};
+  const p = setup.plan([retired,mine],[],serialize,{},['canonical.gone']);
+  assert.deepEqual([p.commands,p.removed,p.preserved],[[mine],['canonical.gone'],1]);
+  assert.deepEqual(setup.plan([mine],[],serialize,{},['canonical.gone']).removed,[]);
+  const kept = setup.plan([retired,mine],[router],serialize,{},[]);
+  assert.deepEqual([kept.removed,kept.commands[1]],[[],retired]);
+});
+test('status tells an outdated command from a current one, whatever the user set on it', () => {
+  const mine = {name:'Mine',cmd:'y'}, undo = {internalId:'canonical.undo-delete',cmd:'undo',shortcuts:['Ctrl+Z'],globalShortcuts:[],isGlobalShortcut:false};
+  const catalog = [router,secret,undo];
+  assert.deepEqual(setup.status([mine],catalog,serialize),{});
+  assert.deepEqual(setup.status([router,mine,{...undo,shortcuts:['F9'],enable:false}],catalog,serialize),
+    {'canonical.dispatcher':'current','canonical.undo-delete':'current'});
+  assert.deepEqual(setup.status([router,{...undo,cmd:'old',shortcuts:['F9']}],catalog,serialize)['canonical.undo-delete'],'update');
+  const packaged = {...undo,shortcuts:[],globalShortcuts:['F13'],isGlobalShortcut:true};
+  // CopyQ writes shortcuts in its own way, which is no reason for an update.
+  assert.deepEqual(setup.status([{...packaged,globalShortcuts:['f13']}],[packaged],serialize),{'canonical.undo-delete':'current'});
+  assert.equal(setup.status([mine,router],catalog,serialize)['canonical.dispatcher'],'update'); // Protection must come first.
 });
 test('duplicate identities, unowned names and shortcut collisions stop before mutation', () => {
   assert.throws(()=>setup.plan([router,router],[router],serialize,{}),/DUPLICATE_IDENTITY/);

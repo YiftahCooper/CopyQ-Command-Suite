@@ -351,9 +351,8 @@ test("candidate usability fields remain explicit", () => {
   assert.equal(byId.get("canonical.undo-delete").inMenu, true);
   assert.deepEqual(byId.get("canonical.undo-delete").shortcuts, ["ctrl+z"]);
   assert.equal(byId.get("canonical.undo-delete").isGlobalShortcut, false);
-  assert.equal(byId.get("canonical.translate-en").inMenu, true);
   commands.forEach((entry) => assert.equal(entry.display, false, entry.internalId));
-  assert.equal(commands.length, 15);
+  assert.equal(commands.length, 14);
 });
 
 test("generated commands use real conceal MIME values and safe operational command bodies", () => {

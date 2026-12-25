@@ -4,7 +4,7 @@ Make your clipboard easier to use: keep logs and code out of the way, find text 
 
 This is a collection of optional commands for [CopyQ](https://github.com/hluk/CopyQ), a clipboard manager that remembers what you copy. It is made for **Windows and CopyQ 16**. Choose the commands you want; you do not need to install everything.
 
-There are **18 commands**, available separately or in bundles, plus a secret-protection-only alternative. Most work entirely on your PC. Translation is optional and uses Azure; web search opens the website you choose.
+There are **17 commands**, available separately or in bundles, plus a secret-protection-only alternative. They work on your PC; only the web search sends the text you selected to the website you choose.
 
 - [Install with the setup assistant](#install-with-the-setup-assistant)
 - [Install commands manually](#install-commands-manually)
@@ -15,55 +15,41 @@ There are **18 commands**, available separately or in bundles, plus a secret-pro
 
 ## Install with the setup assistant
 
-**The setup assistant is optional and exists only for convenience.** You can install the same commands manually using CopyQ's built-in import dialog. The commands do not need the assistant afterward; you can close it when setup finishes.
+**The setup assistant is optional.** It installs and updates the commands for you, keeps your shortcuts, and can undo what it did. You can also [import the same commands by hand](#install-commands-manually). The commands do not need the assistant afterward.
 
-It makes choosing commands, updating an existing setup, and checking the result easier.
+You need **CopyQ 16.0.0** running and [PowerShell 7.2 or newer](https://github.com/PowerShell/PowerShell). Run setup from your normal Windows account, not as administrator.
 
-You need **CopyQ 16.0.0** running and [PowerShell 7.2 or newer](https://github.com/PowerShell/PowerShell). Run setup from your normal Windows account, without administrator mode.
+1. Download this repository with GitHub's **Code → Download ZIP** and extract it, or clone it with Git. Keep the folder together.
+2. Double-click **[CopyQ-Setup.cmd](CopyQ-Setup.cmd)**. The top of the window says where you stand, for example **2 updates are ready**, and the list shows every command, what it does, how to use it, whether it is up to date, and when it was last updated.
+3. **To update everything you have**, press the blue button. **To pick commands**, tick them first: the button then installs or updates only those. Nothing is ticked when the window opens. New here? **More → Tick the essentials** selects the router, the undo pair and Show Frequent.
+4. Setup says exactly what it will change and asks once. It then saves a backup, installs, and checks the result by itself.
+5. Follow the message at the top if it asks you to restart CopyQ, then try the commands you use. Setup cannot test real copying and pasting.
+
+**Unticked commands stay as they are.** Unticking never removes anything.
+
+### Check for updates
+
+**Check for updates** compares the commands in your CopyQ with the files on your PC, and asks GitHub whether there is a newer version. If there is, the button becomes **Get the new version**: a Git clone is updated in place and Setup opens again; for a ZIP copy your browser downloads the new ZIP. Your installed commands change only when you then press the blue button.
+
+**Sort by → Last updated, newest first** shows the commands that changed most recently. A date changes only when the command itself changed.
+
+If a command is dropped from the suite, it is listed as **No longer in the suite**, and updating everything removes it from CopyQ. Only commands that came from this suite can be listed there.
 
 ### Why the assistant is designed to be safe
 
 Its safeguards are visible in the source:
 
-- **Ordinary user access:** the [launcher](CopyQ-Setup.cmd) runs the local PowerShell script, and the [setup script](scripts/Setup-CopyQ.ps1) refuses administrator mode. It does not bypass PowerShell's execution policy or download software.
-- **You approve the changes:** preview lists the selected updates and any protection conflict before installation. The [command planner](scripts/setup/command-plan.js) preserves unrelated commands; unchecked commands stay installed.
-- **A backup before changes, a check afterward:** the [installation code](modules/CopyQ.Setup.psm1) saves the old command definitions first, checks that they have not changed since preview, then reads the installed definitions back to confirm the result. **Restore commands** can recover that backup without overwriting later edits.
-- **No clipboard-history access during setup:** the [CopyQ bridge](scripts/setup/bridge.js) imports and exports command definitions, not clipboard items. Setup does not change your CopyQ preferences or add a startup service. Azure configuration is a separate action you explicitly choose.
+- **Ordinary user access:** the [launcher](CopyQ-Setup.cmd) runs the local PowerShell script, and the [setup script](scripts/Setup-CopyQ.ps1) refuses administrator mode. It does not bypass PowerShell's execution policy.
+- **It goes online only when you ask:** **Check for updates** downloads one small public file from this repository and sends nothing about you or your commands. The other online actions are **Get the new version**, **Help** and **What changed**.
+- **You approve the changes:** the question before an installation names every command that is added, updated or removed. The [command planner](scripts/setup/command-plan.js) preserves all your other commands.
+- **A backup before changes, a check afterward:** the [installation code](modules/CopyQ.Setup.psm1) saves the old command definitions first, stops if they changed since you were asked, then reads the installed definitions back. **More → Undo the last installation** brings the old ones back, and refuses if that would overwrite later edits.
+- **No access to your clipboard history:** the [CopyQ bridge](scripts/setup/bridge.js) reads and writes command definitions, not clipboard items. Setup does not change your CopyQ preferences or add a startup service.
 
-The [installer tests](tests/setup-host.Tests.ps1) exercise installation, repeat installation, preservation of unrelated commands, rollback, and refusal to overwrite later edits. Installed commands still perform their own documented actions—for example, sorting new copies or cleaning expired trash.
+The [installer tests](tests/setup-host.Tests.ps1) exercise installation, repeat installation, preservation of unrelated commands, undo, and refusal to overwrite later edits. Installed commands still perform their own documented actions, for example sorting new copies or cleaning expired trash.
 
-### Installation steps
+Setup does not install CopyQ or other software, and it does not back up clipboard history. Its private command backups are stored under `%LOCALAPPDATA%\CopyQCommandSuite\setup`. For a complete personal backup including your own and community commands, use CopyQ's **F6 → select all → Save Commands** and keep that file privately.
 
-1. Download this repository using GitHub's **Code → Download ZIP**, then extract it. A complete Git checkout also works. Keep the folder together: the launcher needs the files beside it.
-2. Double-click **[CopyQ-Setup.cmd](CopyQ-Setup.cmd)** in that folder.
-3. **Nothing is selected initially.** Check only the commands you want to install or update. The separate **Installed** label tells you what you already have; a checkbox means you want setup to change that command. Each row explains what the command does. For a whole-suite update, use **Select installed commands**. New users can choose **Advanced → Essentials** as a starting point.
-4. Click **Review changes**. Read the **Summary**: it names the additions and updates, tells you how many other commands stay unchanged, and says whether anything needs attention. **Install / update** stays disabled until this selection has a successful review. If tools are missing, install them or uncheck the affected commands and review again. If it says **Already up to date**, there is nothing to install.
-5. Click **Install / update** and approve the reviewed changes. Setup saves a private backup, applies the commands, and **checks the installation automatically**. You do not need to run a separate Verify step.
-6. Read the result: **Installed — automatic checks passed**, **Installed — restart CopyQ**, or **Installation needs attention**. Follow any restart instruction, then try the chosen features with disposable text or images. A restart is requested when the persistent Undo listener is actually added or updated, not merely selected.
-
-The Summary is for normal use. **Technical details** contains diagnostic fields if something fails; you do not need to interpret JSON to decide what to do. **Advanced** contains presets, shortcut editing, saved profiles, Azure configuration, command recovery, and **Check installation again**. A failed post-install check can be retried without reinstalling.
-
-**Unchecked commands stay as they are.** Unchecking a box does not uninstall or disable an existing command. Setup updates selected commands; a conflicting protection command is removed only when that change is disclosed in the confirmation.
-
-### Updating one command
-
-Open setup, check the one command you want, then use **Review changes → Install / update**. The result is checked automatically. **Uncheck all** is still available if you have already selected other commands.
-
-Setup reads installed commands without selecting them and retains their current shortcuts automatically. You no longer need a separate discovery click to preserve customized shortcuts. **Select installed commands** explicitly selects your installed suite commands for update; it does not install new optional tools. You can uncheck any you do not want to update.
-
-Shortcut changes are optional and live under **Advanced**. Leave the override fields blank to keep current shortcuts; hover over a field to see its current value. Enter a shortcut only when you want to change it, or `-` to remove it. Every new review reads the current installed settings.
-
-For a secret-protection update, select whichever option you use: **Clipboard Router** or **Secret Protection (Standalone)**. Both include the notification and save-to-history features.
-
-### What setup checks and backs up
-
-The automatic check compares installed command definitions with the reviewed selection, runs applicable small helper checks, and checks required tools. The Summary will not report success if any of those checks failed or could not run. It does not test real pasting, your mouse or keyboard, OCR accuracy, or your Azure account. Try those features yourself afterward. If checking could not finish after installation, use **Advanced → Check installation again**; do not reinstall just to repeat the check.
-
-Setup installs commands. It does not install CopyQ or other software, change startup settings, or back up clipboard history. Private command backups and receipts are stored under `%LOCALAPPDATA%\CopyQCommandSuite\setup`. Use **Advanced → Restore commands** with the receipt to undo an installation; it refuses to overwrite later command edits.
-
-**Advanced → Save profile** remembers your chosen commands and shortcuts for another installation. A profile contains choices, not API keys or clipboard contents. For a complete personal backup including your own and community commands, use CopyQ's **F6 → select all → Save Commands** and keep that file privately.
-
-See the [setup and recovery guide](docs/SETUP.md) for profiles, troubleshooting, and recovery details.
+See the [setup and recovery guide](docs/SETUP.md) for shortcuts, saved choices, troubleshooting, and recovery.
 
 ## Install commands manually
 
@@ -73,9 +59,9 @@ Manual imports need CopyQ 16. Commands without extra dependencies do not need Po
 
    | Bundle | Contents |
    |---|---|
-   | [General tools](commands/bundles/canonical.ini) | All 15 general-purpose commands, including optional translation, OCR, and rendering tools. |
+   | [General tools](commands/bundles/canonical.ini) | All 14 general-purpose commands, including the optional OCR and rendering tools. |
    | [Moonlander tools](commands/bundles/moonlander.ini) | The three selected-text commands for the companion Moonlander setup. |
-   | [Everything](commands/bundles/all.ini) | All 18 commands. |
+   | [Everything](commands/bundles/all.ini) | All 17 commands. |
 
 2. On the command file's GitHub page, choose **Download raw file**. Save the `.ini` file itself, not the webpage.
 3. Open CopyQ and press **F6**. Choose **Load Commands**, select the downloaded file, review the imported commands, and apply.
@@ -104,9 +90,9 @@ On Windows, **Meta** in CopyQ's shortcut settings means the **Windows key**.
 | Secret protection, automatic sorting, and a Frequent list | [Clipboard Router](commands/individual/canonical-dispatcher.ini) |
 | Secret protection without changing how text is organized | [Secret Protection (Standalone)](commands/alternatives/secret-protection.ini) |
 
-Use **one**. The router already includes protection, so an unchecked standalone option is expected. Enabling both stops normal processing with `SECRET_HANDLER_CONFLICT` until you remove the extra handler.
+Use **one**. The router already includes protection, so the standalone option normally stays **Not installed**. Enabling both stops normal processing with `SECRET_HANDLER_CONFLICT` until you remove the extra handler.
 
-OCR, rendering, translation, and undo are separate commands you can add as needed.
+OCR, rendering, and undo are separate commands you can add as needed.
 
 #### Where Clipboard Router puts things
 
@@ -156,13 +142,7 @@ Only deletions go to the trash. When a full tab makes room for a new copy, CopyQ
 
 **[Copy Text in Image](commands/individual/copy-text-in-image.ini)** — select a **PNG image** in CopyQ, then run the command from its right-click menu or press **Win+Ctrl+T**. It reads English and Hebrew text from that image and puts the result on the clipboard, ready to paste. The original image stays in history.
 
-This uses **Tesseract OCR on your PC**. It does not need Azure, an account, or an internet connection, and it does not open a screenshot-selection crosshair. Small, blurry, or stylized text can be misread.
-
-### Translate text
-
-**[Translate to English](commands/individual/translate-to-english.ini)** — select a text item and run the command from its right-click menu. It sends the text to Azure Translator and puts the English result on your clipboard. It supports Hebrew and other Unicode text without opening a translation webpage.
-
-Requires **PowerShell 7 and a configured, active Azure Translator account**. Azure may require billing; this repository does not provide a free translation service. Leave the command unchecked if you do not want it. Nothing else here depends on Azure.
+This uses **Tesseract OCR on your PC**. It does not need an account or an internet connection, and it does not open a screenshot-selection crosshair. Small, blurry, or stylized text can be misread.
 
 ### Move and find clipboard items
 
@@ -233,7 +213,7 @@ The clickable notification uses **SnoreToast**, already bundled with official Wi
 
 Secret detection uses patterns, not knowledge of which values really grant access. It can miss unfamiliar secrets or mistake an identifier for one.
 
-Bare UUIDs and hexadecimal strings of 32–128 characters are treated as possible keys and excluded. A password-shaped standalone string of **10–150 characters**, with no spaces and a mix of letter cases or digits, can also be excluded. Ordinary words such as `Collegiate`, paths, and version numbers have exceptions. The length limit applies to password guessing; recognized token formats and labelled secrets can be longer.
+Bare UUIDs and hexadecimal strings of 32–128 characters are treated as possible keys and excluded, except for strings of exactly 40, the length of a Git commit ID. A few services issue keys of that same shape, and those are saved too. A password-shaped standalone string of **10–150 characters**, with no spaces and a mix of letter cases or digits, can also be excluded. Ordinary words such as `Collegiate`, paths, version numbers, and file names with a common ending, such as `Report2024.pdf`, have exceptions. The length limit applies to password guessing; recognized token formats and labelled secrets can be longer.
 
 Inside larger documents, UUIDs and hashes are kept unless they appear in a recognized credential field or format. Normal URLs are also kept, including random-looking IDs. Recognizable URL credentials—such as a password in the address, an `api_key` or `access_token` parameter, or a private Google Calendar feed token—are redacted. A redacted link may no longer work.
 
@@ -260,7 +240,6 @@ Only install the dependencies for the commands you want.
 | Markdown rendering | [Node.js](https://nodejs.org/) and the [marked](https://github.com/markedjs/marked) command-line tool. |
 | Code highlighting | [Python 3](https://www.python.org/downloads/windows/) with [Pygments](https://pygments.org/). |
 | Image text recognition | [Tesseract OCR](https://tesseract-ocr.github.io/tessdoc/Installation.html), including English (`eng`) and Hebrew (`heb`) language data. |
-| Translation | PowerShell 7 and Azure Translator configuration. |
 | Moonlander commands | [Moonlander Custom Config](https://github.com/YiftahCooper/Moonlander-Custom-Config). |
 
 If Node.js or Python is already installed, these are the usual commands to add the corresponding tool:
@@ -277,16 +256,6 @@ From the repository folder, this optional report checks the installed tools with
 ```powershell
 pwsh -NoProfile -File .\scripts\Test-Dependencies.ps1
 ```
-
-### Optional Azure setup
-
-Create an Azure Translator resource and note its region. In the setup assistant, use **Configure Azure**, or run this from the repository folder, replacing the example region with yours:
-
-```powershell
-pwsh -NoProfile -File .\scripts\Install-CopyQTranslation.ps1 -Region germanywestcentral
-```
-
-The helper asks for your key securely and stores it encrypted for your Windows account under `%LOCALAPPDATA%\CopyQCommandSuite\translation`. Keep keys out of this repository. On another PC or Windows account, configure the key again. The service must be active; a stored key does not mean Azure will accept it.
 
 ## Credits and license
 

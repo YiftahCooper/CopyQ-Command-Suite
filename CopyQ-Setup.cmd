@@ -8,5 +8,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-pwsh.exe -NoLogo -NoProfile -STA -File "%~dp0scripts\Setup-CopyQ.ps1"
-if errorlevel 1 pause
+rem On one line: Setup can update this file while it is still being read.
+pwsh.exe -NoLogo -NoProfile -STA -File "%~dp0scripts\Setup-CopyQ.ps1" || pause & exit /b

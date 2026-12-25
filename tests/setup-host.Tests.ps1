@@ -3,24 +3,22 @@ Import-Module (Join-Path $PSScriptRoot '..\modules\CopyQ.Setup.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '..\modules\CopyQ.Isolated.psm1') -Force
 
 Describe 'Setup profiles and package boundary' {
-    It 'prepares translation using an existing encrypted credential without changing its bytes' {
-        $credential=Join-Path $TestDrive 'existing.dpapi'
-        [IO.File]::WriteAllText($credential,'synthetic encrypted fixture - never decrypted')
-        $hash=(Get-FileHash $credential).Hash
-        $destination=Join-Path $TestDrive 'translation'
-        $config=Join-Path $TestDrive 'translator.json'
-        & (Join-Path $PSScriptRoot '../scripts/Install-CopyQTranslation.ps1') -DestinationRoot $destination -CredentialPath $credential -ConfigurationPath $config -Region germanywestcentral -ReuseExistingCredential | Out-Null
-        (Get-FileHash $credential).Hash | Should Be $hash
-        (Get-Content $config -Raw | ConvertFrom-Json).region | Should Be 'germanywestcentral'
-        (Test-Path (Join-Path $destination 'CopyQ.Translation.psm1')) | Should Be $true
-        (Test-Path (Join-Path $destination 'Invoke-CopyQAzureTranslation.ps1')) | Should Be $true
-    }
-    It 'reports missing portable translation files and region before installation' {
+    It 'says which command needs which tool' {
         $context=New-CopyQSetupContext -Root (Split-Path -Parent $PSScriptRoot) -StateRoot (Join-Path $TestDrive 'state')
-        $result=Get-CopyQSetupDependencyStatus $context @('canonical.translate-en') -LocalAppData $TestDrive
+        $result=Get-CopyQSetupDependencyStatus $context @('moonlander.cycle-case','moonlander.smart-title','canonical.smart-title') -LocalAppData $TestDrive
         $result.ready | Should Be $false
-        ($result.missingDependencies -join ';') | Should Match 'Azure'
+        $result.missingDependencies | Should Be @('Moonlander Custom Config')
+        (@($result.needs.Keys) | Sort-Object) -join ' ' | Should Be 'moonlander.cycle-case moonlander.smart-title'
         (Get-CopyQSetupDependencyStatus $context @('canonical.smart-title') -LocalAppData $TestDrive).ready | Should Be $true
+    }
+    It 'reads a file of choices saved by an older version' {
+        $path=Join-Path $TestDrive 'old.json'
+        [IO.File]::WriteAllText($path,'{"schema":1,"commands":["canonical.translate-en","canonical.smart-title"],"shortcuts":{},"packageDigest":"","azureRegion":"somewhere"}')
+        $profile=Read-CopyQSetupProfile $path
+        $profile.Contains('azureRegion') | Should Be $false
+        $split=Split-CopyQSetupRetired (Get-CopyQSetupPackage (Split-Path -Parent $PSScriptRoot)) $profile.commands
+        $split.commands | Should Be @('canonical.smart-title')
+        $split.retired | Should Be @('canonical.translate-en')
     }
     It 'round trips only nonsecret profile choices and rejects unknown fields' {
         $path = Join-Path $TestDrive 'profile.json'
@@ -62,9 +60,9 @@ Describe 'Setup profiles and package boundary' {
         { Resolve-CopyQPackagePath -Root $TestDrive -Relative '../escape.ini' } | Should Throw 'PACKAGE_PATH_INVALID'
         { Resolve-CopyQPackagePath -Root $TestDrive -Relative 'C:/escape.ini' } | Should Throw 'PACKAGE_PATH_INVALID'
     }
-    It 'reads all nineteen available command exports without requiring Node' {
+    It 'reads all eighteen available command exports without requiring Node' {
         $package = Get-CopyQSetupPackage -Root (Split-Path -Parent $PSScriptRoot)
-        $package.Catalog.Count | Should Be 19
+        $package.Catalog.Count | Should Be 18
         $package.Digest | Should Match '^[a-f0-9]{64}$'
         ($package.Catalog | Where-Object id -eq 'canonical.secret-protection').ini | Should Match 'InternalId=canonical.secret-protection'
     }
@@ -142,33 +140,51 @@ var cs=commands();
         (Get-CopyQSetupSnapshot $setupContext).native | Should Be $before.native
         Invoke-CopyQSetupProcess $setupContext @('eval',"tab('Existing');str(read(0))") | Should Be 'keep item'
     }
-    It 'installs all fourteen nontranslation tools without Azure and preserves deferred commands exactly' {
+    It 'installs every general tool, removes a retired command only when asked, and undoes both' {
         $original=Get-CopyQSetupSnapshot $setupContext
-        $previousLocal=$env:LOCALAPPDATA
-        $installed=$null
         try {
-            Invoke-CopyQSetupProcess $setupContext @('eval',"var c=commands();c.push({internalId:'canonical.translate-en',name:'Translate to English',cmd:'copyq: // Existing private helper',re:/^UNCHANGED$/,enable:true});c.push({name:'Moonlander: Smart Title Case',cmd:'copyq: // Existing companion',globalShortcuts:['F13'],isGlobalShortcut:true});setCommands(c)") | Out-Null
+            Invoke-CopyQSetupProcess $setupContext @('eval',"var c=commands();c.push({internalId:'canonical.translate-en',name:'Translate to English',cmd:'copyq: // Old',re:/^UNCHANGED$/});c.push({name:'Moonlander: Smart Title Case',cmd:'copyq: // Existing companion',globalShortcuts:['F13'],isGlobalShortcut:true});setCommands(c)") | Out-Null
             $baseline=Get-CopyQSetupSnapshot $setupContext
-            $readDeferred="str(exportCommands(commands().filter(function(c){return c.internalId==='canonical.translate-en'||!/^canonical\./.test(c.internalId||'');})))"
-            $deferredBefore=Invoke-CopyQSetupProcess $setupContext @('eval',$readDeferred)
-            $env:LOCALAPPDATA=Join-Path $TestDrive 'azure-not-configured'
-            $ids=@($setupContext.Package.Catalog.id | Where-Object {$_ -like 'canonical.*' -and $_ -notin @('canonical.translate-en','canonical.secret-protection')})
+            $others="str(exportCommands(commands().filter(function(c){return c.internalId==='canonical.translate-en'||!/^canonical\./.test(c.internalId||'');})))"
+            $othersBefore=Invoke-CopyQSetupProcess $setupContext @('eval',$others)
+            $ids=@($setupContext.Package.Catalog.id | Where-Object {$_ -like 'canonical.*' -and $_ -ne 'canonical.secret-protection'})
             $ids.Count | Should Be 14
             $profile=New-CopyQSetupProfile -Commands $ids
             $preview=Get-CopyQSetupPreview $setupContext $profile
             $preview.missingDependencies.Count | Should Be 0
             $preview.preserved | Should Be $baseline.inventory.Count
-            $installed=Install-CopyQSetupSelection $setupContext $preview
-            $installed.result | Should Be 'installed'
+            $first=Install-CopyQSetupSelection $setupContext $preview
             $verified=Test-CopyQSetupInstallation $setupContext $profile
             $verified.definitionsVerified | Should Be $true
             $verified.helpersPassed | Should Be $true
-            $deferred=Invoke-CopyQSetupProcess $setupContext @('eval',$readDeferred)
-            ($deferred -ceq $deferredBefore) | Should Be $true
-            (Get-CopyQSetupPreview $setupContext $profile).unchanged.Count | Should Be 14
+            ((Invoke-CopyQSetupProcess $setupContext @('eval',$others)) -ceq $othersBefore) | Should Be $true
+            $state=Get-CopyQSetupStatus $setupContext
+            @($state.status.PSObject.Properties | Where-Object Value -ne 'current').Count | Should Be 0
+            @($state.status.PSObject.Properties).Count | Should Be 14
+            $between=(Get-CopyQSetupSnapshot $setupContext).native
+
+            $removal=New-CopyQSetupProfile -Commands @('canonical.translate-en')
+            $preview=Get-CopyQSetupPreview $setupContext $removal
+            $preview.removed | Should Be @('canonical.translate-en')
+            $preview.updated.Count | Should Be 0
+            Start-Sleep -Milliseconds 20
+            $second=Install-CopyQSetupSelection $setupContext $preview
+            $after=Get-CopyQSetupSnapshot $setupContext
+            @($after.inventory | Where-Object id -eq 'canonical.translate-en').Count | Should Be 0
+            $after.inventory.Count | Should Be ($baseline.inventory.Count+13)
+            (Test-CopyQSetupInstallation $setupContext $removal).definitionsVerified | Should Be $true
+
+            # Undo goes back one installation at a time, newest first.
+            $point=Get-CopyQSetupRestorePoint $setupContext
+            $point.receipt | Should Be $second.receipt
+            Restore-CopyQSetupCommands $setupContext $point.receipt | Out-Null
+            ((Get-CopyQSetupSnapshot $setupContext).native -ceq $between) | Should Be $true
+            $point=Get-CopyQSetupRestorePoint $setupContext
+            $point.receipt | Should Be $first.receipt
+            Restore-CopyQSetupCommands $setupContext $point.receipt | Out-Null
+            ((Get-CopyQSetupSnapshot $setupContext).native -ceq $baseline.native) | Should Be $true
+            Get-CopyQSetupRestorePoint $setupContext | Should Be $null
         } finally {
-            $env:LOCALAPPDATA=$previousLocal
-            if($installed){Restore-CopyQSetupCommands $setupContext $installed.receipt | Out-Null}
             $encoded=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($original.native))
             Invoke-CopyQSetupProcess $setupContext @('eval',"setCommands(importCommands(str(fromBase64('$encoded'))))") | Out-Null
         }
@@ -177,7 +193,7 @@ var cs=commands();
         $previousLocal=$env:LOCALAPPDATA
         try {
             $env:LOCALAPPDATA=Join-Path $TestDrive 'not-configured'
-            $profile=New-CopyQSetupProfile -Commands @('canonical.translate-en')
+            $profile=New-CopyQSetupProfile -Commands @('moonlander.smart-title')
             $preview=Get-CopyQSetupPreview $setupContext $profile
             $preview.missingDependencies.Count | Should BeGreaterThan 0
             $before=Get-CopyQSetupSnapshot $setupContext
@@ -206,6 +222,21 @@ var cs=commands();
         ($actual -ceq $original) | Should Be $true
         Invoke-CopyQSetupProcess $setupContext @('eval','var c=commands().filter(function(x){return x.name==="CR fixture";})[0];c.re.test("CaseSensitive") && !c.re.test("casesensitive")') | Should Be 'true'
         (Restore-CopyQSetupCommands $setupContext $installed.receipt).result | Should Be 'restored'
+    }
+    It 'sees no update in a command that only has the line endings of a Windows Git copy inside it' {
+        $original=Get-CopyQSetupSnapshot $setupContext
+        try{
+            $entry=$setupContext.Package.Catalog | Where-Object id -eq 'canonical.undo-delete'
+            $encoded=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($entry.ini -replace "`n","`r`n")))
+            Invoke-CopyQSetupProcess $setupContext @('eval',"var c=importCommands(str(fromBase64('$encoded')));setCommands(c.concat(commands()));/\r/.test(c[0].cmd)") | Should Be 'true'
+            (Get-CopyQSetupStatus $setupContext).status.'canonical.undo-delete' | Should Be 'current'
+            (Get-CopyQSetupPreview $setupContext (New-CopyQSetupProfile -Commands @('canonical.undo-delete'))).unchanged | Should Be @('canonical.undo-delete')
+            Invoke-CopyQSetupProcess $setupContext @('eval',"var c=commands();c[0].cmd+=' ';setCommands(c)") | Out-Null
+            (Get-CopyQSetupStatus $setupContext).status.'canonical.undo-delete' | Should Be 'update'
+        }finally{
+            $encoded=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($original.native))
+            Invoke-CopyQSetupProcess $setupContext @('eval',"setCommands(importCommands(str(fromBase64('$encoded'))))") | Out-Null
+        }
     }
     It 'keeps commands whose script starts with an empty line exactly, through install and restore' {
         $original=Get-CopyQSetupSnapshot $setupContext

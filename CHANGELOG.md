@@ -2,19 +2,23 @@
 
 ## Unreleased
 
+- New Setup window. It opens by saying how many updates are ready, and one button updates everything you have. Each command shows how to use it, whether it is up to date and when it last changed; sort by any of these. **Check for updates** also asks GitHub for a newer version and can fetch it. One question before an installation names every change, **Undo the last installation** needs no file, and rarely used actions moved into **More**.
+- Remove Translate to English. Updating everything also removes it from CopyQ; a key saved for it stays where it is, under `%LOCALAPPDATA%\CopyQCommandSuite\translation`.
+- Save Git commit IDs (40 hexadecimal characters) and file names such as `Report2024.pdf` when they are copied alone. UUIDs and other key-like values are still left out.
+- Install the same code from a Git copy with Windows line endings as from any other copy, and do not call a command outdated for those line endings or for the way CopyQ writes its shortcut.
 - Check copies that reach CopyQ without their plain text, which were saved unredacted, unsorted and without a notification. Both protection options take the text from the clipboard or from the captured HTML first, and leave a copy out with `SECRET_CHECK_FAILED` if the check itself fails.
 - Route code by whether most lines look like code: single lines such as `token = getTokenFromStore()` go to `Code`, while sentences such as "let me know" or "class starts at 9" do not. Send lists of links to `&URLs`, keep programs with several assignments out of `Artifacts`, and stop taking a price for a shell prompt.
 - Keep items that no longer fit when Undo Delete restores into a full tab: they go to the end of the trash. Stop a failed undo from leaving a duplicate in the trash, and explain why a deletion larger than the trash is refused. Correct the documentation: items dropped by the history limit never reach the trash.
 - Restore the clipboard when To Title Case, Toggle Upper/Lower Case or Copy and Search on Web runs with nothing selected.
 - Leave text alone when removing colours from HTML, and keep declarations that contain semicolons. Keep a web page's own formatting instead of rendering Markdown over it, and do not render scripts or settings files as Markdown.
 - Search All Tabs skips the trash, keeps tab order and says when matches do not fit.
-- Send a failed translation once, not twice. Capitalize words after an opening quote or bracket in To Title Case.
+- Capitalize words after an opening quote or bracket in To Title Case.
 - Setup no longer fails on, or alters, commands whose script starts with an empty line, and it refuses before changing anything if your commands cannot be reloaded exactly.
 - Updating keeps commands and global shortcuts you switched off switched off, and accepts every shortcut CopyQ itself stored.
 - After a failed installation, Setup says whether your previous commands were restored, untouched, left alone or could not be confirmed.
 - Setup finds per-user CopyQ installations, tells "not installed" from "not running", and names both commands in a shortcut conflict. Disabled commands no longer cause conflicts.
 - The dependency check looks for Pygments and marked the same way the commands do.
-- Run the build's and tests' CopyQ on a separate, invisible desktop, make the OCR and translation tests independent of the console's code page and of Azure, and write generated files only after all of them have been verified. Remove unused source files.
+- Run the build's and tests' CopyQ on a separate, invisible desktop, make the OCR tests independent of the console's code page, and write generated files only after all of them have been verified. Remove unused source files.
 
 - Save source code as copied when a name such as `token` or `password` is followed by code instead of a secret: calls, types, `null`, comparisons, `:=`, references and parameters. Single lines such as `token = getTokenFromStore()` and `max_tokens=4096` are no longer dropped. Unquoted secrets in settings, logs and shell assignments stay redacted, and quoted secrets after `:=`, `=>` and type annotations, which were previously missed, are now redacted. Add regressions for both protection options.
 

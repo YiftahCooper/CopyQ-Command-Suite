@@ -26,8 +26,23 @@ function imageFormat(formats) {
     || hasFormat(formats, /^(?:PNG|Bitmap|DeviceIndependentBitmap|Format17)$/i)
     || hasFormat(formats, /^application\/x-qt-windows-mime;\s*value="(?:PNG|Bitmap|DeviceIndependentBitmap|Format17)"$/i);
 }
+// One name with an ending people meet every day. Endings are listed because any
+// other word after a dot could just as well be the end of a password.
+var FILE_NAME = new RegExp('^[^\\s\\\\/:*?"<>|!@#$%^&=]+\\.(?:'
+  + 'pdf|docx?|dotx|xlsx?|xlsm|pptx?|odt|ods|odp|rtf|txt|md|csv|tsv|epub|mobi|ics|eml|msg'
+  + '|jpe?g|png|gif|webp|bmp|tiff?|svg|ico|heic|avif|psd|raw'
+  + '|mp3|m4a|wav|flac|ogg|opus|aac|mp4|m4v|mov|mkv|avi|webm|srt|vtt'
+  + '|zip|7z|rar|tar|t?gz|bz2|xz|iso|img|exe|msi|msix|apk|dmg|deb|rpm|jar|dll|bak|torrent'
+  + '|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|json|xml|ya?ml|toml|ini|cfg|conf|log|sql|db|sqlite|lock|diff|patch'
+  + '|py|ipynb|ps1|psm1|psd1|sh|bat|cmd|ahk|vbs|reg|lnk|c|h|cpp|hpp|cs|java|kt|go|rs|rb|php|pl|lua|swift|r|vue'
+  + '|ttf|otf|woff2?|stl|3mf|gcode|uf2|hex|bin'
+  + ')$', 'i');
 function structuredNonSecret(text) {
   return isStandaloneUrl(text)
+    || FILE_NAME.test(text)
+    // A commit ID. A few services issue keys of this shape too; saving those is
+    // the accepted price of keeping commit IDs.
+    || /^(?:[0-9a-f]{40}|[0-9A-F]{40})$/.test(text)
     || /^(?:[A-Za-z]:[\\/]|\\\\|\/)[^\r\n]+$/.test(text)
     || /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(text)
     || /^[A-Z][A-Z0-9]{1,9}-\d{1,10}$/.test(text);
@@ -120,10 +135,10 @@ function explicitSecret(text) {
   return false;
 }
 function heuristicSecret(text) {
-  if (/^[0-9a-f]{32,128}$/i.test(text)) return true;
   // A bare UUID can be an API key. Do not infer safety from its shape.
   if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text)) return true;
   if (structuredNonSecret(text)) return false;
+  if (/^[0-9a-f]{32,128}$/i.test(text)) return true;
   return historicalOpaqueSecret(text);
 }
 function isHighConfidenceSecret(value, formats) {

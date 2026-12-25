@@ -112,29 +112,6 @@ test("the embedded Pygments renderer executes and wraps a long source line", () 
   assert.equal((result.stdout.match(/<\/pre>/g) || []).length, 1);
 });
 
-test("Translate to English calls the private helper and copies only its result", () => {
-  const translate = command("canonical.translate-en");
-  assert.equal(translate.automatic, false);
-  assert.match(translate.cmd, /selectedItemsData\(\)/);
-  assert.match(translate.cmd, /pwsh\.exe/);
-  assert.match(translate.cmd, /env\('ProgramFiles'\)/);
-  assert.match(translate.cmd, /env\('LOCALAPPDATA'\)/);
-  assert.match(translate.cmd, /CopyQCommandSuite/);
-  assert.match(translate.cmd, /Invoke-CopyQAzureTranslation\.ps1/);
-  assert.match(translate.cmd, /toBase64\(/);
-  assert.match(translate.cmd, /fromBase64\(/);
-  assert.doesNotMatch(translate.cmd, /null, text\)/);
-  assert.match(translate.cmd, /'-NoLogo', '-NoProfile', '-NonInteractive', '-File'/);
-  assert.match(translate.cmd, /copy\(mimeText, translated\)/);
-  assert.match(translate.cmd, /TRANSLATE_NOT_CONFIGURED/);
-  assert.match(translate.cmd, /TRANSLATE_AUTH_FAILED/);
-  assert.match(translate.cmd, /TRANSLATE_REGION_FAILED/);
-  assert.match(translate.cmd, /TRANSLATE_RATE_LIMITED/);
-  assert.match(translate.cmd, /TRANSLATE_FAILED/);
-  assert.match(translate.cmd, /TRANSLATE_EMPTY/);
-  assert.doesNotMatch(translate.cmd, /translate\.google|open\(/i);
-});
-
 test("recognizable Python definitions receive syntax colours even when generic guessing chooses scdoc", () => {
   const cmd = command("canonical.pygments-highlight").cmd;
   const python = /var script = '([^']+)'/.exec(cmd)[1].replace(/\\n/g, "\n");
@@ -208,16 +185,14 @@ test("Render Markdown keeps a page's own formatting but replaces an editor's col
   }
 });
 
-test("Translate and Render Markdown try a second program only when the first is missing", () => {
-  for (const identity of ["canonical.translate-en", "canonical.markdown-render"]) {
-    for (const [first, expected] of [[() => ({ exit_code: 1, stderr: "TRANSLATE_RATE_LIMITED", stdout: "" }), 1], [() => null, 2], [() => { throw new Error("not found"); }, 2]]) {
-      const calls = run(identity, (log) => ({
-        data: (format) => (format === "text/plain" ? "# Title" : ""), setData: () => {}, copy: () => {},
-        execute: (...args) => { log.executed.push(args[0]); return log.executed.length === 1 ? first() : { exit_code: 0, stdout: "aGVsbG8=" }; },
-      }));
-      assert.equal(calls.executed.length, expected);
-      if (expected === 1) assert.match(calls.notices.join(), /TRANSLATE_RATE_LIMITED|MARKDOWN_FAILED/);
-    }
+test("Render Markdown tries a second program only when the first is missing", () => {
+  for (const [first, expected] of [[() => ({ exit_code: 1, stderr: "", stdout: "" }), 1], [() => null, 2], [() => { throw new Error("not found"); }, 2]]) {
+    const calls = run("canonical.markdown-render", (log) => ({
+      data: (format) => (format === "text/plain" ? "# Title" : ""), setData: () => {},
+      execute: (...args) => { log.executed.push(args[0]); return log.executed.length === 1 ? first() : { exit_code: 0, stdout: "<h1>Title</h1>" }; },
+    }));
+    assert.equal(calls.executed.length, expected);
+    if (expected === 1) assert.match(calls.notices.join(), /MARKDOWN_FAILED/);
   }
 });
 

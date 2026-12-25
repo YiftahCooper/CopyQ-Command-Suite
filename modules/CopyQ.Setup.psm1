@@ -1,5 +1,6 @@
 #Requires -Version 7.2
-# No package downloads or clipboard-history operations.
+# No clipboard-history operations. Only Get-CopyQSetupUpdate and
+# Update-CopyQSetupPackage use the network, when the user asks for them.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -17,7 +18,7 @@ function Resolve-CopyQPackagePath([string] $Root, [string] $Relative) {
 
 function New-CopyQSetupProfile {
     param([string[]] $Commands = @('canonical.dispatcher','canonical.undo-delete','canonical.show-frequent'), [string] $PackageDigest = '')
-    @{ schema = 1; commands = @($Commands); shortcuts = @{}; packageDigest = $PackageDigest; azureRegion = '' }
+    @{ schema = 1; commands = @($Commands); shortcuts = @{}; packageDigest = $PackageDigest }
 }
 
 # Key names as Qt writes them (CopyQ stores them in lower case), plus Qt's long
@@ -29,7 +30,7 @@ $script:ShortcutPattern = '^(?:(?:Ctrl|Alt|Shift|Meta|Num)\+)*(?:\S|F(?:[1-9]|[1
     'Volume Down|Volume Mute|Volume Up|Media Play|Media Pause|Media Stop|Media Previous|Media Next|' +
     'Toggle Media Play/Pause|Launch Mail|Launch Media|Launch \([0-9A-H]\))\z'
 
-# Only for shortcuts typed in the wizard or loaded from a file. Those already
+# Only for shortcuts typed in the window or loaded from a file. Those already
 # installed in CopyQ are kept as they are, so they are not judged here.
 function Assert-CopyQSetupShortcut($Shortcuts) {
     foreach ($shortcut in $Shortcuts) { if ($shortcut -notmatch $script:ShortcutPattern) { throw "PROFILE_SHORTCUT_INVALID: $shortcut" } }
@@ -37,7 +38,7 @@ function Assert-CopyQSetupShortcut($Shortcuts) {
 
 function Assert-CopyQSetupProfile($Profile) {
     if ($Profile -isnot [Collections.IDictionary]) { throw 'PROFILE_INVALID' }
-    foreach ($key in $Profile.Keys) { if ($key -notin @('schema','commands','shortcuts','packageDigest','azureRegion')) { throw 'PROFILE_UNKNOWN_FIELD' } }
+    foreach ($key in $Profile.Keys) { if ($key -notin @('schema','commands','shortcuts','packageDigest')) { throw 'PROFILE_UNKNOWN_FIELD' } }
     if ($Profile.schema -ne 1 -or $Profile.commands -isnot [array] -or $Profile.commands.Count -eq 0) { throw 'PROFILE_INVALID' }
     foreach ($id in $Profile.commands) { if ($id -isnot [string] -or $id -notmatch '^(canonical|moonlander)\.[a-z0-9-]+$') { throw 'PROFILE_COMMAND_INVALID' } }
     if ($Profile.shortcuts -isnot [Collections.IDictionary]) { throw 'PROFILE_SHORTCUT_INVALID' }
@@ -51,7 +52,6 @@ function Assert-CopyQSetupProfile($Profile) {
         }
     }
     if ($Profile.packageDigest -and $Profile.packageDigest -notmatch '^[a-f0-9]{64}$') { throw 'PROFILE_DIGEST_INVALID' }
-    if ($Profile.azureRegion -and $Profile.azureRegion -notmatch '^[a-z0-9-]{1,64}$') { throw 'PROFILE_REGION_INVALID' }
 }
 
 function Save-CopyQSetupProfile($Profile, [string] $Path) {
@@ -62,23 +62,35 @@ function Save-CopyQSetupProfile($Profile, [string] $Path) {
 function Read-CopyQSetupProfile([string] $Path) {
     if ((Get-Item -LiteralPath $Path).Length -gt 1MB) { throw 'PROFILE_TOO_LARGE' }
     try { $profile = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable } catch { throw 'PROFILE_JSON_INVALID' }
+    # Profiles saved before translation was dropped may still name its region.
+    if ($profile -is [Collections.IDictionary]) { $profile.Remove('azureRegion') }
     Assert-CopyQSetupProfile $profile
     foreach ($entry in $profile.shortcuts.Values) { Assert-CopyQSetupShortcut $entry.local; Assert-CopyQSetupShortcut $entry.global }
     return $profile
 }
 
+# Written by the build: when each command, and anything in the package, last changed.
+$script:UpdateList = 'manifest/updates.json'
+
 function Get-CopyQSetupPackage([string] $Root) {
     $rootPath = [IO.Path]::GetFullPath($Root)
     $manifest = Get-Content -LiteralPath (Join-Path $rootPath 'manifest/public-commands.json') -Raw | ConvertFrom-Json
+    $updates = Get-Content -LiteralPath (Join-Path $rootPath $script:UpdateList) -Raw | ConvertFrom-Json -AsHashtable
+    # A Git copy on Windows can have Windows line endings, which CopyQ would keep
+    # inside the commands.
     $catalog = @($manifest.commands) + @($manifest.alternatives) | ForEach-Object {
         $path = Resolve-CopyQPackagePath $rootPath $_.output
-        [pscustomobject]@{ id=$_.identity; name=$_.name; dependencies=@($_.dependencies); ini=[IO.File]::ReadAllText($path); path=$_.output }
+        [pscustomobject]@{ id=$_.identity; name=$_.name; dependencies=@($_.dependencies); ini=([IO.File]::ReadAllText($path) -replace "`r`n","`n"); path=$_.output
+            updated=$(if ($updates.commands.Contains($_.identity)) { $updates.commands[$_.identity].updated }) }
     }
-    $identity = @($catalog | ForEach-Object { $_.id + ':' + (Get-CopyQTextDigest ($_.ini -replace "`r`n","`n")) })
-    foreach ($file in @('modules/CopyQ.Setup.psm1','scripts/setup/command-plan.js','scripts/setup/bridge.js')) {
+    $digests = [ordered]@{}
+    foreach ($entry in $catalog) { $digests[$entry.id] = Get-CopyQTextDigest $entry.ini }
+    $identity = @($digests.Keys | ForEach-Object { $_ + ':' + $digests[$_] })
+    foreach ($file in @('CopyQ-Setup.cmd','modules/CopyQ.Setup.psm1','scripts/Setup-CopyQ.ps1','scripts/Test-Dependencies.ps1','modules/CopyQ.SetupWindow.psm1','scripts/setup/bridge.js','scripts/setup/command-plan.js')) {
         $identity += $file + ':' + (Get-CopyQTextDigest ([IO.File]::ReadAllText((Join-Path $rootPath $file)) -replace "`r`n","`n"))
     }
-    [pscustomobject]@{ Root=$rootPath; Catalog=@($catalog); Version=$manifest.copyqVersion; Digest=(Get-CopyQTextDigest ($identity -join "`n")) }
+    [pscustomobject]@{ Root=$rootPath; Catalog=@($catalog); Retired=@($manifest.retired); Repository=$manifest.repository; Version=$manifest.copyqVersion
+        Digest=(Get-CopyQTextDigest ($identity -join "`n")); CommandDigests=$digests; Updates=$updates; Updated=$updates.updated }
 }
 
 function New-CopyQSetupContext {
@@ -141,13 +153,27 @@ function Invoke-CopyQSetupBridge($Context, $Request) {
 
 function Get-CopyQSetupSnapshot($Context) { Invoke-CopyQSetupBridge $Context @{action='snapshot'} }
 
+# The commands in CopyQ, which of them this package would change, and which
+# suite commands need a tool that is not on this PC.
+function Get-CopyQSetupStatus($Context) {
+    $snapshot = Invoke-CopyQSetupBridge $Context @{action='snapshot';catalog=$Context.Package.Catalog}
+    $needs = (Get-CopyQSetupDependencyStatus $Context @($Context.Package.Catalog.id)).needs
+    [pscustomobject]@{ inventory=@($snapshot.inventory); status=$snapshot.status; needs=$needs }
+}
+
+function Split-CopyQSetupRetired($Package, [string[]] $Ids) {
+    $retired = @($Package.Retired | ForEach-Object { $_.identity })
+    [pscustomobject]@{ commands=@($Ids | Where-Object { $_ -notin $retired }); retired=@($Ids | Where-Object { $_ -in $retired }) }
+}
+
 function Get-CopyQSetupPreview($Context, $Profile) {
     Assert-CopyQSetupProfile $Profile
     $version = Invoke-CopyQSetupProcess $Context @('--version')
     if ($version -notmatch '^CopyQ Clipboard Manager v?16\.0\.0(?:\s|$)') { throw 'COPYQ_16_REQUIRED' }
     $fresh = Get-CopyQSetupPackage $Context.Package.Root
     if ($fresh.Digest -ne $Context.Package.Digest) { throw 'PACKAGE_CHANGED' }
-    $preview = Invoke-CopyQSetupBridge $Context @{action='preview';ids=$Profile.commands;catalog=$fresh.Catalog;shortcuts=$Profile.shortcuts}
+    $chosen = Split-CopyQSetupRetired $fresh $Profile.commands
+    $preview = Invoke-CopyQSetupBridge $Context @{action='preview';ids=$chosen.commands;retired=$chosen.retired;catalog=$fresh.Catalog;shortcuts=$Profile.shortcuts}
     $preview | Add-Member NoteProperty packageDigest $fresh.Digest
     $dependencyStatus=Get-CopyQSetupDependencyStatus $Context $preview.selected
     $preview | Add-Member NoteProperty missingDependencies @($dependencyStatus.missingDependencies)
@@ -222,6 +248,20 @@ function Restore-CopyQSetupCommands($Context, [string] $ReceiptPath) {
     [pscustomobject]@{result='restored';receipt=$path}
 }
 
+# The newest installation that can still be undone: CopyQ has exactly the
+# commands it left behind.
+function Get-CopyQSetupRestorePoint($Context) {
+    if (-not (Test-Path -LiteralPath $Context.StateRoot -PathType Container)) { return $null }
+    $current=Get-CopyQTextDigest (Get-CopyQSetupSnapshot $Context).native
+    $points=foreach ($file in Get-ChildItem -LiteralPath $Context.StateRoot -Directory -Filter 'attempt-*' | ForEach-Object { Join-Path $_.FullName 'receipt.json' }) {
+        try { $receipt=Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } catch { continue }
+        if ($receipt.schema -eq 1 -and $receipt.session -eq $Context.Session -and $receipt.result -ne 'restored' -and $receipt.candidateDigest -eq $current) {
+            [pscustomobject]@{receipt=$file;timestamp=([datetime]$receipt.timestamp).ToLocalTime();count=@($receipt.selected).Count}
+        }
+    }
+    $points | Sort-Object timestamp | Select-Object -Last 1
+}
+
 function Test-CopyQSetupInstallation($Context, $Profile) {
     $preview=Get-CopyQSetupPreview $Context $Profile
     $matching=$preview.before -ceq $preview.candidate
@@ -238,27 +278,85 @@ function Test-CopyQSetupInstallation($Context, $Profile) {
 
 function Get-CopyQSetupDependencyStatus($Context, [string[]] $Ids, [string] $LocalAppData=$env:LOCALAPPDATA) {
     $dependencies=& (Join-Path $Context.Package.Root 'scripts/Test-Dependencies.ps1') -LocalAppData $LocalAppData -AsJson | ConvertFrom-Json
-    $missing=[Collections.Generic.List[string]]::new()
+    $needs=@{}
     foreach ($id in $Ids) {
-        switch ($id) {
-            'canonical.markdown-render' { if (-not $dependencies.Marked.Available) {$missing.Add('marked')} }
-            'canonical.pygments-highlight' { if (-not $dependencies.Pygments.Available) {$missing.Add('Python with Pygments')} }
-            'canonical.ocr' { if (-not ($dependencies.Tesseract.Available -and $dependencies.TesseractLanguages.English -and $dependencies.TesseractLanguages.Hebrew)) {$missing.Add('Tesseract with eng+heb')} }
-            'canonical.translate-en' {
-                $helperRoot=Join-Path $LocalAppData 'CopyQCommandSuite/translation'
-                foreach ($name in @('Invoke-CopyQAzureTranslation.ps1','CopyQ.Translation.psm1')) {
-                    if (-not (Test-Path -LiteralPath (Join-Path $helperRoot $name) -PathType Leaf)) {$missing.Add('Azure helper: '+$name)}
-                }
-                if (-not (Test-Path -LiteralPath (Join-Path $LocalAppData 'CopyQTranslation/azure-key.dpapi') -PathType Leaf)) {$missing.Add('Azure encrypted credential')}
-                try {
-                    $configuration=Get-Content -LiteralPath (Join-Path $LocalAppData 'CopyQTranslation/translator.json') -Raw | ConvertFrom-Json
-                    if (([string]$configuration.region).Trim().ToLowerInvariant() -notmatch '^[a-z0-9]+$') {throw 'invalid region'}
-                } catch {$missing.Add('Azure region configuration')}
-            }
-            {$_ -like 'moonlander.*'} { if (-not $dependencies.Moonlander.Available -and -not $missing.Contains('Moonlander companion')) {$missing.Add('Moonlander companion')} }
+        $tool=switch ($id) {
+            'canonical.markdown-render' { if (-not $dependencies.Marked.Available) {'marked (needs Node.js)'} }
+            'canonical.pygments-highlight' { if (-not $dependencies.Pygments.Available) {'Python with Pygments'} }
+            'canonical.ocr' { if (-not ($dependencies.Tesseract.Available -and $dependencies.TesseractLanguages.English -and $dependencies.TesseractLanguages.Hebrew)) {'Tesseract with English and Hebrew'} }
+            {$_ -like 'moonlander.*'} { if (-not $dependencies.Moonlander.Available) {'Moonlander Custom Config'} }
         }
+        if ($tool) {$needs[$id]=$tool}
     }
-    [pscustomobject]@{ready=($missing.Count -eq 0);missingDependencies=@($missing)}
+    [pscustomobject]@{ready=($needs.Count -eq 0);missingDependencies=@($needs.Values | Sort-Object -Unique);needs=$needs}
+}
+
+# Used by the build. A command keeps its date until its exported file changes.
+function Update-CopyQSetupUpdateList([string] $Root, [datetime] $Now = [datetime]::UtcNow) {
+    $package=Get-CopyQSetupPackage $Root
+    $stamp=$Now.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+    $keep={param($Old,[string] $Digest) if ($Old -and $Old.digest -ceq $Digest) { ([datetime]$Old.updated).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") } else { $stamp }}
+    $commands=[ordered]@{}
+    foreach ($entry in $package.Catalog) {
+        $digest=$package.CommandDigests[$entry.id]
+        $commands[$entry.id]=[ordered]@{name=$entry.name;updated=(& $keep $package.Updates.commands[$entry.id] $digest);digest=$digest}
+    }
+    $list=[ordered]@{schema=1;updated=(& $keep $package.Updates $package.Digest);digest=$package.Digest;commands=$commands}
+    [IO.File]::WriteAllText((Join-Path $package.Root $script:UpdateList),(($list | ConvertTo-Json -Depth 5) -replace "`r`n","`n")+"`n",[Text.UTF8Encoding]::new($false))
+}
+
+# Asks GitHub which version it has. Sends nothing about this PC or CopyQ.
+function Get-CopyQSetupUpdate($Package, [scriptblock] $WhileWaiting = {}) {
+    $url=($Package.Repository -replace '^https://github\.com/','https://raw.githubusercontent.com/') + '/main/' + $script:UpdateList
+    $client=[Net.Http.HttpClient]::new(); $client.Timeout=[TimeSpan]::FromSeconds(20); $client.MaxResponseContentBufferSize=1MB
+    try {
+        $request=$client.GetAsync($url)
+        while (-not $request.IsCompleted) { & $WhileWaiting; Start-Sleep -Milliseconds 20 }
+        if ($request.IsFaulted -or $request.IsCanceled) { throw 'UPDATE_CHECK_OFFLINE' }
+        if ($request.Result.StatusCode -eq 'NotFound') { throw 'UPDATE_LIST_MISSING' }
+        if (-not $request.Result.IsSuccessStatusCode) { throw 'UPDATE_CHECK_OFFLINE' }
+        $text=$request.Result.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    } finally { $client.Dispose() }
+    Compare-CopyQSetupUpdate $Package $text
+}
+
+function Compare-CopyQSetupUpdate($Package, [string] $RemoteList) {
+    try {
+        $remote=$RemoteList | ConvertFrom-Json -AsHashtable
+        $newer=$remote.schema -eq 1 -and $remote.digest -ne $Package.Digest -and [datetime]$remote.updated -gt [datetime]$Package.Updated
+        $changed=@($remote.commands.Keys | Where-Object { $remote.commands[$_].digest -ne $Package.CommandDigests[$_] } | ForEach-Object { [string]$remote.commands[$_].name })
+    } catch { throw 'UPDATE_LIST_INVALID' }
+    [pscustomobject]@{ available=$newer; updated=[datetime]$remote.updated; changed=@($changed | Where-Object { $newer }) }
+}
+
+# A Git copy can be brought up to date in place. Fast-forward only: Git refuses,
+# and changes nothing, if that would overwrite or have to merge local changes.
+function Update-CopyQSetupPackage($Package, [scriptblock] $WhileWaiting = {}) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Package.Root '.git'))) { throw 'UPDATE_NOT_A_GIT_COPY' }
+    $git=Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $git) { throw 'UPDATE_GIT_MISSING' }
+    $run={param([string[]] $Arguments)
+        $start=[Diagnostics.ProcessStartInfo]::new($git.Source)
+        foreach ($argument in @('-C',$Package.Root)+$Arguments) { $start.ArgumentList.Add($argument) }
+        $start.UseShellExecute=$false; $start.CreateNoWindow=$true; $start.RedirectStandardInput=$true; $start.RedirectStandardOutput=$true; $start.RedirectStandardError=$true
+        # Fail instead of waiting for a password nobody can see being asked for.
+        $start.Environment['GIT_TERMINAL_PROMPT']='0'; $start.Environment['GCM_INTERACTIVE']='never'
+        $process=[Diagnostics.Process]::Start($start)
+        try {
+            $process.StandardInput.Close()
+            $out=$process.StandardOutput.ReadToEndAsync(); $err=$process.StandardError.ReadToEndAsync()
+            $clock=[Diagnostics.Stopwatch]::StartNew()
+            while (-not $process.HasExited) {
+                if ($clock.Elapsed.TotalSeconds -gt 120) { $process.Kill($true); throw 'UPDATE_PULL_FAILED: Git did not finish within two minutes.' }
+                & $WhileWaiting; Start-Sleep -Milliseconds 20
+            }
+            [pscustomobject]@{ code=$process.ExitCode; out=$out.GetAwaiter().GetResult().Trim(); err=$err.GetAwaiter().GetResult().Trim() }
+        } finally { $process.Dispose() }
+    }.GetNewClosure()
+    $branch=& $run @('symbolic-ref','--quiet','--short','HEAD')
+    if ($branch.out -cne 'main') { throw 'UPDATE_PULL_FAILED: This copy is not on the branch "main".' }
+    $pull=& $run @('pull','--ff-only','--no-rebase','origin','main')
+    if ($pull.code -ne 0) { throw ('UPDATE_PULL_FAILED: ' + $pull.err) }
 }
 
 function Export-CopyQSetupProfile($Context) {

@@ -20,7 +20,6 @@ The repository contains only original commands and independent, substantial rewr
 - Render Markdown was inspired by [Render Markdown](https://github.com/hluk/copyq-commands/blob/master/commands/render-markdown.ini) by `hluk`.
 - Highlight Code was inspired by [Highlight Code](https://github.com/hluk/copyq-commands/blob/master/commands/highlight-code.ini) by `hluk`.
 - Copy Text in Image was inspired by [Copy Text in Image](https://github.com/hluk/copyq-commands/blob/master/commands/copy-text-in-image.ini), associated with `hluk` and `niun`.
-- Translate to English was inspired by [Translate to English](https://github.com/hluk/copyq-commands/blob/master/commands/translate-to-english.ini) by `hluk`.
 
 ## Recommended upstream commands used alongside this suite
 
@@ -69,4 +68,4 @@ The three Moonlander CopyQ wrappers integrate with [YiftahCooper/Moonlander-Cust
 
 ## Setup tooling
 
-The setup assistant is original suite code using [PowerShell](https://github.com/PowerShell/PowerShell), [.NET Windows Forms](https://github.com/dotnet/winforms), .NET ZIP APIs, and CopyQ's native command import/export interfaces. These tools are dependencies, not republished source. [WinGet](https://github.com/microsoft/winget-cli) is linked as an optional independent package manager; the assistant does not bundle it or invoke software installation automatically. The existing translation helper is reused, not replaced by a new credential store.
+The setup assistant is original suite code using [PowerShell](https://github.com/PowerShell/PowerShell), [.NET Windows Forms](https://github.com/dotnet/winforms), .NET ZIP APIs, and CopyQ's native command import/export interfaces. These tools are dependencies, not republished source.

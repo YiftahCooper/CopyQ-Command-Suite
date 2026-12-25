@@ -19,11 +19,28 @@
         var current = commands();
         var identities = CopyQSetupPlan.commandIdentities(current);
         return { native: native(current), inventory: current.map(function (c, index) {
-            return { id: identities[index], name: c.name, automatic: !!c.automatic,
+            return { id: identities[index], name: c.name, enabled: c.enable !== false, globalOn: c.isGlobalShortcut !== false,
                 local: (c.shortcuts || []).filter(String), global: (c.globalShortcuts || []).filter(String) };
         }) };
     }
-    if (request.action === 'snapshot') return JSON.stringify(snapshot());
+    function packaged(entry) {
+        var parsed = importCommands(entry.ini);
+        if (parsed.length !== 1 || parsed[0].internalId !== entry.id) throw new Error('PACKAGE_IDENTITY_INVALID');
+        return parsed[0];
+    }
+    // For comparing one command with the package. A Git copy with Windows line
+    // endings used to leave carriage returns inside scripts, where they do nothing.
+    function serialize(c) {
+        var copy = {};
+        Object.keys(c).forEach(function (key) { copy[key] = c[key]; });
+        ['cmd', 'matchCmd'].forEach(function (key) { copy[key] = String(copy[key] || '').replace(/\r/g, ''); });
+        return native([copy]);
+    }
+    if (request.action === 'snapshot') {
+        var state = snapshot();
+        if (request.catalog) state.status = CopyQSetupPlan.status(commands(), request.catalog.map(packaged), serialize);
+        return JSON.stringify(state);
+    }
     if (request.action === 'helpers') {
         var verifiedCommands = commands();
         if (native(verifiedCommands) !== request.expected) throw new Error('COMMAND_STATE_CHANGED');
@@ -49,12 +66,8 @@
     if (request.action === 'preview') {
         var ids = CopyQSetupPlan.expandSelection(request.ids, request.catalog.map(function (c) { return c.id; }));
         var chosen = [];
-        request.catalog.forEach(function (entry) { if (ids.indexOf(entry.id) >= 0) {
-            var parsed = importCommands(entry.ini);
-            if (parsed.length !== 1 || parsed[0].internalId !== entry.id) throw new Error('PACKAGE_IDENTITY_INVALID');
-            chosen.push(parsed[0]);
-        } });
-        var plan = CopyQSetupPlan.plan(commands(), chosen, function (c) { return native([c]); }, request.shortcuts || {});
+        request.catalog.forEach(function (entry) { if (ids.indexOf(entry.id) >= 0) chosen.push(packaged(entry)); });
+        var plan = CopyQSetupPlan.plan(commands(), chosen, serialize, request.shortcuts || {}, request.retired || []);
         var candidate = native(plan.commands); delete plan.commands;
         plan.before = native(commands());
         // Refuse during review unless both installing and rolling back are exact.

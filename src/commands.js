@@ -14,7 +14,6 @@ function buildCandidate() {
     command("canonical.undoable-delete-listener", "Move to Trash (Undoable)", runtime.undoableDeleteListenerBody(), { isScript: true, inMenu: false }),
     command("canonical.undo-delete", "Undo Delete", runtime.undoDeleteBody(), { shortcuts: ["ctrl+z"] }),
     command("canonical.html-sanitizer", "Remove Background and Text Colors", runtime.htmlSanitizerBody(), { automatic: true, input: "text/html" }),
-    command("canonical.translate-en", "Translate to English", runtime.translateBody()),
     command("canonical.markdown-render", "Render Markdown", runtime.markdownBody(), { automatic: true }),
     command("canonical.pygments-highlight", "Highlight Code", runtime.pygmentsBody()),
     command("canonical.ocr", "Copy Text in Image", runtime.ocrBody(), { input: "image/png", globalShortcuts: ["meta+ctrl+t"] }),

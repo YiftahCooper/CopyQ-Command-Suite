@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "updated": "2026-12-25T10:53:30Z",
+  "digest": "3361e6b5c870f9f21140756d25116b9f8bbc575cf1b7acdfb581c8bd04b62fab",
+  "commands": {
+    "canonical.dispatcher": {
+      "name": "Clipboard Router",
+      "updated": "2026-12-25T10:33:35Z",
+      "digest": "a806bfd64a533a6568e7d5268535a491c0b30300566530e283cf3faaa5081893"
+    },
+    "canonical.undoable-delete-listener": {
+      "name": "Move to Trash (Undoable)",
+      "updated": "2026-12-25T10:14:03Z",
+      "digest": "9cbf80237ab8ebb6d1af568509267d58e6f854787cd1b294d8b9813ea74f28ac"
+    },
+    "canonical.undo-delete": {
+      "name": "Undo Delete",
+      "updated": "2026-12-25T10:14:03Z",
+      "digest": "c8c70827c0e8f4e1f28fc2f85e79d0c9b3ac15dd57dd23b4faa263296146167e"
+    },
+    "canonical.html-sanitizer": {
+      "name": "Remove Background and Text Colors",
+      "updated": "2026-12-25T10:14:03Z",
+      "digest": "e36f26b5bcd8f1327668118c49e089b0dc80c063c385aed2e8251cafe30db416"
+    },
+    "canonical.markdown-render": {
+      "name": "Render Markdown",
+      "updated": "2026-12-25T10:14:03Z",
+      "digest": "077e24fb1e310057383c80ee2d4cedee4eb6fd342a31edf59de894a653a0d9db"
+    },
+    "canonical.pygments-highlight": {
+      "name": "Highlight Code",
+      "updated": "2026-09-14T20:01:01Z",
+      "digest": "61b44fb7307dda119f43b9b8196723fe798f25373709fbae5264634905d3721a"
+    },
+    "canonical.ocr": {
+      "name": "Copy Text in Image",
+      "updated": "2026-09-14T20:01:01Z",
+      "digest": "b44be78702e9d887ef762cb43bc656653d5fe96dd252f3b61476eabd15841262"
+    },
+    "canonical.copy-json": {
+      "name": "Copy Items as JSON",
+      "updated": "2026-07-19T18:21:06Z",
+      "digest": "ef7f296fb8d98c61cb0f41bb9cb189da6bb96e430a3596757586678a80a4a902"
+    },
+    "canonical.paste-json": {
+      "name": "Paste Items from JSON",
+      "updated": "2026-09-14T16:46:51Z",
+      "digest": "05620e377c1b8a91ece9140ba9e9f9300e8e03338e1bc635956725bf817e6fa8"
+    },
+    "canonical.regex-search": {
+      "name": "Search All Tabs",
+      "updated": "2026-12-25T10:14:03Z",
+      "digest": "26a1772d9c7cb08c166704ecabdd8e62ab5a68331b13bab4931ead8948fc1669"
+    },
+    "canonical.smart-title": {
+      "name": "To Title Case",
+      "updated": "2026-12-25T10:14:03Z",
+      "digest": "9aa89dff75da359ea09b647618ce15791aff5bd517a29463d1fa41c2c0760302"
+    },
+    "canonical.toggle-case": {
+      "name": "Toggle Upper/Lower Case",
+      "updated": "2026-12-25T10:14:03Z",
+      "digest": "551a5326bcd792b0e0c580243a7bf94e4c78405f525b767303c871db779b99ae"
+    },
+    "canonical.show-frequent": {
+      "name": "Show Frequent",
+      "updated": "2026-07-19T18:21:06Z",
+      "digest": "577c2a3f1036919ef05f1fbcda50f8efde708176626464e227b3c963c74095a7"
+    },
+    "canonical.copy-and-search": {
+      "name": "Copy and Search on Web",
+      "updated": "2026-12-25T10:14:03Z",
+      "digest": "845a464a96c05f31d752d1956942d3901e04a6d7d0de7a0c652550babb967510"
+    },
+    "moonlander.smart-title": {
+      "name": "Moonlander: Smart Title Case",
+      "updated": "2026-07-19T18:21:06Z",
+      "digest": "6f6b9666b7157a1f97764d86a701cbc2a1fc50a47147277c0400f4c5fa300ed9"
+    },
+    "moonlander.cycle-case": {
+      "name": "Moonlander: Cycle Case",
+      "updated": "2026-07-19T18:21:06Z",
+      "digest": "f1b9c3b969f535870fdf592219bcf1f8c164478c36359d688a1b80fd08bcbdd7"
+    },
+    "moonlander.hebrew-layout": {
+      "name": "Moonlander: Transplant Hebrew-English",
+      "updated": "2026-07-19T18:21:06Z",
+      "digest": "0ee9b04e8cd2224a8ea5f5946cb0a7fabfabd5891e39d65d4f27cdc9978ba4e0"
+    },
+    "canonical.secret-protection": {
+      "name": "Secret Protection (Standalone)",
+      "updated": "2026-12-25T10:33:35Z",
+      "digest": "4986c0408d78abc2dcf789ac84bbc17ee9c14ac9e705fc8b0bd4d8e1cc0983cb"
+    }
+  }
+}

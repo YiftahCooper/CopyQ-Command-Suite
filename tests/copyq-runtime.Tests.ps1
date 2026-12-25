@@ -73,7 +73,7 @@ Describe 'Isolated CopyQ 16 runtime acceptance' {
         # Keep the real asynchronous API available for the dedicated worker test.
         $transport = 'global.testRealAction=global.action;global.action=function(code){if(str(code).indexOf("nativeSecretNotice")>=0){settings("test_notice_code",str(code));return;}return testRealAction.apply(this,arguments);};'
         $transport64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($transport))
-        Invoke-IsolatedEval "var imported=importCommands(str(fromBase64('$encoded')));imported.push({name:'Test notification transport',isScript:true,cmd:str(fromBase64('$transport64'))});setCommands(imported);String(commands().filter(function(c){return /^(?:canonical|moonlander)\./.test(c.internalId||'');}).length)" | Should Be '18'
+        Invoke-IsolatedEval "var imported=importCommands(str(fromBase64('$encoded')));imported.push({name:'Test notification transport',isScript:true,cmd:str(fromBase64('$transport64'))});setCommands(imported);String(commands().filter(function(c){return /^(?:canonical|moonlander)\./.test(c.internalId||'');}).length)" | Should Be '17'
         Invoke-IsolatedCopyQ -Arguments @('exit') | Out-Null
         if (-not $script:ServerProcess.WaitForExit(5000)) { throw 'ISOLATED_COPYQ_DID_NOT_EXIT' }
         Start-IsolatedCopyQ
@@ -100,7 +100,7 @@ Describe 'Isolated CopyQ 16 runtime acceptance' {
     It 'loads the exact candidate and preserves shortcut ownership' {
         $json = Invoke-IsolatedEval "JSON.stringify(commands().filter(function(c){return /^(?:canonical|moonlander)\./.test(c.internalId||'');}).map(function(c){return {id:c.internalId,isScript:!!c.isScript,global:c.globalShortcuts||[],local:c.shortcuts||[]};}))"
         $commands = @($json | ConvertFrom-Json)
-        $commands.Count | Should Be 18
+        $commands.Count | Should Be 17
         ($commands | Where-Object id -eq 'canonical.undoable-delete-listener').isScript | Should Be $true
         ($commands | Where-Object id -eq 'canonical.undo-delete').local | Should Be @('ctrl+z')
         ($commands | Where-Object id -eq 'moonlander.smart-title').global | Should Be @('F13')
@@ -257,6 +257,8 @@ Describe 'Isolated CopyQ 16 runtime acceptance' {
     It 'stores compact JSON intact while preserving standalone and embedded secret protection' {
         $cases = @(
             @{Text='Collegiate'; Accepted=$true; Stored='Collegiate'; Destination='Password Boundary Test'},
+            @{Text='0123456789abcdef0123456789abcdef01234567'; Accepted=$true; Stored='0123456789abcdef0123456789abcdef01234567'; Destination='Password Boundary Test'},
+            @{Text='Invoice_2026-12.pdf'; Accepted=$true; Stored='Invoice_2026-12.pdf'; Destination='Password Boundary Test'},
             @{Text='Collegiate '; Accepted=$true; Stored='Collegiate '; Destination='Password Boundary Test'},
             @{Text='550e8400-e29b-41d4-a716-446655440000'; Accepted=$false},
             @{Text='{"id":"550e8400-e29b-41d4-a716-446655440000","ok":true}'; Accepted=$true; Stored='{"id":"550e8400-e29b-41d4-a716-446655440000","ok":true}'; Destination='Artifacts'},

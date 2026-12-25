@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -14,14 +15,13 @@ function internalIds(ini) {
   return [...ini.matchAll(/^(?:\d+\\)?InternalId=(.+)\r?$/gm)].map((match) => match[1]);
 }
 
-test("public manifest closes the complete 38-command inventory", () => {
+test("public manifest closes the complete command inventory", () => {
   assert.equal(manifest.schema, 1);
   assert.equal(manifest.license, "GPL-3.0-only");
-  assert.equal(manifest.commands.length, 18);
+  assert.equal(manifest.commands.length, 17);
   assert.equal(manifest.referenceOnly.length, 11);
   assert.equal(manifest.copyqDefaults.length, 9);
-  assert.equal(manifest.commands.length + manifest.referenceOnly.length + manifest.copyqDefaults.length, 38);
-  assert.equal(manifest.commands.filter((entry) => entry.group === "canonical").length, 15);
+  assert.equal(manifest.commands.filter((entry) => entry.group === "canonical").length, 14);
   assert.equal(manifest.commands.filter((entry) => entry.group === "moonlander").length, 3);
 });
 
@@ -83,7 +83,7 @@ test("all declared public files and bundles exist", () => {
   for (const relative of manifest.publicFiles) {
     assert.equal(fs.existsSync(absolute(relative)), true, `missing public file: ${relative}`);
   }
-  assert.deepEqual(manifest.bundles.map((entry) => entry.count), [15, 3, 18]);
+  assert.deepEqual(manifest.bundles.map((entry) => entry.count), [14, 3, 17]);
 });
 
 test("individual exports and bundles contain the exact manifest identities", () => {
@@ -112,8 +112,32 @@ test("public documentation covers every command, dependency, output, and provena
   }
   for (const reference of manifest.referenceOnly) assert.equal(documentation.includes(reference.url), true, reference.name);
   assert.equal(documentation.includes(manifest.companionRepositories.moonlander), true);
-  for (const code of ["SECRET_IGNORED", "MARKDOWN_FAILED", "PYGMENTS_FAILED", "OCR_FAILED", "TRANSLATE_NOT_CONFIGURED"]) {
+  for (const code of ["SECRET_IGNORED", "MARKDOWN_FAILED", "PYGMENTS_FAILED", "OCR_FAILED"]) {
     assert.equal(documentation.includes(code), true, code);
+  }
+});
+
+test("the update list matches the files, so a changed command cannot keep its old date", () => {
+  const digest = (text) => crypto.createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
+  const read = (relative) => fs.readFileSync(absolute(relative), "utf8");
+  const updates = JSON.parse(read("manifest/updates.json"));
+  const commands = manifest.commands.concat(manifest.alternatives);
+  assert.deepEqual(Object.keys(updates.commands), commands.map((entry) => entry.identity));
+  for (const { identity, name, output } of commands) {
+    assert.equal(updates.commands[identity].digest, digest(read(output)), `${name}: run npm run build`);
+    assert.equal(updates.commands[identity].name, name);
+    assert.match(updates.commands[identity].updated, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  }
+  const setupFiles = /foreach \(\$file in @\(([^)]*)\)\)/.exec(read("modules/CopyQ.Setup.psm1"))[1].match(/[^',]+/g);
+  const parts = commands.map((entry) => `${entry.identity}:${updates.commands[entry.identity].digest}`);
+  assert.equal(updates.digest, digest(parts.concat(setupFiles.map((file) => `${file}:${digest(read(file))}`)).join("\n")), "Setup changed: run npm run build");
+});
+
+test("a retired command is gone from the package and named for removal", () => {
+  const current = new Set(manifest.commands.concat(manifest.alternatives).map((entry) => entry.identity));
+  for (const entry of manifest.retired) {
+    assert.equal(current.has(entry.identity), false, entry.identity);
+    assert.ok(entry.name);
   }
 });
 

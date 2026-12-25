@@ -19,6 +19,7 @@ var CopyQSetupPlan = (function () {
     function list(value) { return (Array.isArray(value) ? value : [value]).filter(function (x) { return !!x; }); }
     function shortcutKey(value) { return String(value).replace(/\s/g,'').toLowerCase(); }
     function sameShortcuts(a, b) { return list(a).map(shortcutKey).join(' ') === list(b).map(shortcutKey).join(' '); }
+    function sameText(a, b) { return JSON.stringify(list(a)) === JSON.stringify(list(b)); }
     // Read-only compatibility for the original companion wrappers. Matching the
     // complete known wrapper avoids adopting a same-name custom transformation.
     function commandIdentity(c) {
@@ -52,30 +53,55 @@ var CopyQSetupPlan = (function () {
             return id;
         });
     }
-    function plan(existing, chosen, serialize, overrides) {
-        var selected = {}, seen = {}, added = [], updated = [], unchanged = [], removed = [];
-        var existingIds = commandIdentities(existing), installed = {}, keptDisabled = [], keptGlobalOff = [];
-        existing.forEach(function (c, index) { var id = existingIds[index]; if (id && !installed[id]) installed[id] = c; });
-        // An update keeps the user's shortcuts and whatever they switched off.
+    function byIdentity(existing) {
+        var ids = commandIdentities(existing), installed = {};
+        existing.forEach(function (c, index) { var id = ids[index]; if (id && !installed[id]) installed[id] = c; });
+        return installed;
+    }
+    // An update keeps the user's shortcuts and whatever they switched off.
+    function keepChoices(original, installed, o) {
+        var id = original.internalId, old = installed[id], changes = {}, c = original, disabled = false, globalOff = false;
+        var alternative = installed[id === ROUTER ? SECRET : (id === SECRET ? ROUTER : '')];
+        // Even when only the spelling differs: CopyQ writes F13 as f13.
+        if (!o && old && !(sameText(old.shortcuts, c.shortcuts) && sameText(old.globalShortcuts, c.globalShortcuts))) {
+            o = { local: list(old.shortcuts), global: list(old.globalShortcuts) };
+        }
+        if (o) { changes.shortcuts = o.local; changes.globalShortcuts = o.global; changes.isGlobalShortcut = o.global.length > 0; }
+        // Replacing the active protection must not leave the user with none.
+        if (old && old.enable === false && !(alternative && alternative.enable !== false)) {
+            changes.enable = false; disabled = true;
+        }
+        if (old && old.isGlobalShortcut === false && list(old.globalShortcuts).length &&
+                sameShortcuts(old.globalShortcuts, o ? o.global : c.globalShortcuts)) {
+            changes.isGlobalShortcut = false; globalOff = true;
+        }
+        if (Object.keys(changes).length) {
+            c = {};
+            [original, changes].forEach(function (from) { Object.keys(from).forEach(function (key) { c[key] = from[key]; }); });
+        }
+        return { command: c, disabled: disabled, globalOff: globalOff };
+    }
+    // For each suite command in CopyQ: 'current', or 'update' if installing it
+    // again would change it.
+    function status(existing, catalog, serialize) {
+        var installed = byIdentity(existing), result = {};
+        catalog.forEach(function (original) {
+            var id = original.internalId, old = installed[id];
+            if (!old) return;
+            var same = serialize(old) === serialize(keepChoices(original, installed).command);
+            var misplaced = (id === ROUTER || id === SECRET) && existing[0] !== old;
+            result[id] = same && !misplaced ? 'current' : 'update';
+        });
+        return result;
+    }
+    // `retired` holds identities the suite no longer has, to be removed.
+    function plan(existing, chosen, serialize, overrides, retired) {
+        var selected = {}, seen = {}, added = [], updated = [], unchanged = [], replaced = [], removed = [];
+        var existingIds = commandIdentities(existing), installed = byIdentity(existing), keptDisabled = [], keptGlobalOff = [];
         chosen = chosen.map(function (original) {
-            var id = original.internalId, old = installed[id], o = overrides[id], changes = {}, c = original;
-            var alternative = installed[id === ROUTER ? SECRET : (id === SECRET ? ROUTER : '')];
-            if (!o && old && !(sameShortcuts(old.shortcuts, c.shortcuts) && sameShortcuts(old.globalShortcuts, c.globalShortcuts))) {
-                o = { local: list(old.shortcuts), global: list(old.globalShortcuts) };
-            }
-            if (o) { changes.shortcuts = o.local; changes.globalShortcuts = o.global; changes.isGlobalShortcut = o.global.length > 0; }
-            // Replacing the active protection must not leave the user with none.
-            if (old && old.enable === false && !(alternative && alternative.enable !== false)) {
-                changes.enable = false; keptDisabled.push(id);
-            }
-            if (old && old.isGlobalShortcut === false && list(old.globalShortcuts).length &&
-                    sameShortcuts(old.globalShortcuts, o ? o.global : c.globalShortcuts)) {
-                changes.isGlobalShortcut = false; keptGlobalOff.push(id);
-            }
-            if (Object.keys(changes).length) {
-                c = {};
-                [original, changes].forEach(function (from) { Object.keys(from).forEach(function (key) { c[key] = from[key]; }); });
-            }
+            var kept = keepChoices(original, installed, overrides[original.internalId]), c = kept.command;
+            if (kept.disabled) keptDisabled.push(c.internalId);
+            if (kept.globalOff) keptGlobalOff.push(c.internalId);
             if (!c.internalId || selected[c.internalId]) throw new Error('DUPLICATE_IDENTITY');
             selected[c.internalId] = c; return c;
         });
@@ -84,13 +110,15 @@ var CopyQSetupPlan = (function () {
         existing.forEach(function (c, index) {
             var id = existingIds[index];
             if (protection && (id === ROUTER || id === SECRET) && id !== protection.internalId) {
-                removed.push(id); return;
+                replaced.push(id); return;
             }
+            if (id && (retired || []).indexOf(id) >= 0) { removed.push(id); return; }
             if (selected[id]) {
                 if (seen[id]) throw new Error('DUPLICATE_IDENTITY');
                 seen[id] = true;
-                (serialize(c) === serialize(selected[id]) ? unchanged : updated).push(id);
-                if (!protection || id !== protection.internalId) output.push(selected[id]);
+                var same = serialize(c) === serialize(selected[id]), next = same ? c : selected[id];
+                (same ? unchanged : updated).push(id);
+                if (protection && id === protection.internalId) protection = next; else output.push(next);
             } else {
                 chosen.forEach(function (n) { if (c.name === n.name) throw new Error('NAME_CONFLICT'); });
                 output.push(c);
@@ -115,9 +143,9 @@ var CopyQSetupPlan = (function () {
             });
         });
         return { commands: output, added: added, updated: updated, unchanged: unchanged,
-            replacedProtection: removed, keptDisabled: keptDisabled, keptGlobalOff: keptGlobalOff, preserved: output.length - chosen.length,
+            replacedProtection: replaced, removed: removed, keptDisabled: keptDisabled, keptGlobalOff: keptGlobalOff, preserved: output.length - chosen.length,
             needsRestart: added.indexOf('canonical.undoable-delete-listener') >= 0 || updated.indexOf('canonical.undoable-delete-listener') >= 0 };
     }
-    return { expandSelection: expandSelection, plan: plan, commandIdentities: commandIdentities };
+    return { expandSelection: expandSelection, plan: plan, status: status, commandIdentities: commandIdentities };
 }());
 if (typeof module !== 'undefined') module.exports = CopyQSetupPlan;

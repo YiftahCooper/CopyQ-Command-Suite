@@ -1,153 +1,169 @@
-# CopyQ Setup: choose, install and verify
+# CopyQ Setup
 
-CopyQ Setup is an inspectable PowerShell 7 script with a Windows Forms interface.
-It installs command definitions using CopyQ's native API. It is not an MSI,
-application upgrader, background service, package manager or clipboard backup.
-No Node.js, npm or Pester is needed to run the setup assistant.
+CopyQ Setup installs and updates the commands of this suite in CopyQ. It is a
+PowerShell 7 script with a window, and you can read all of its source. It is not
+an MSI, does not run in the background, and does not back up your clipboard
+history. It needs no Node.js, npm or Pester.
 
-## Which protection option should I select?
-
-- **Clipboard Router** is the combined automatic command: it protects history,
-  sorts copied text into appropriate tabs, and maintains the Frequent index. Its
-  name describes tab sorting, not networking. This is the option for the suite's
-  integrated clipboard workflow.
-- **Secret Protection (Standalone)** provides the same secret filtering and
-  redaction without sorting or frequency counting. Choose it only if you want
-  protection without the router's other features. It is an alternative, not an
-  extra component needed to complete a router installation.
-- **Select one, not both.** With Clipboard Router installed, an unchecked
-  standalone-protection row is expected. Both leave immediate ordinary paste
-  unchanged; filtering applies to what CopyQ retains in history.
-
-OCR, translation, rendering and Moonlander commands are separate from either
-option. See the [feature comparison](../README.md#clipboard-router-or-secret-protection-standalone).
-
-Both protection options include native Windows click-to-confirm saving for
-eligible exclusions and redacted blocks, using `snoretoast.exe` already bundled
-beside CopyQ. No separate checkbox or helper installation is needed. Updating
-only your installed protection option is sufficient. This feature does not
-change CopyQ's notification-style preference; enable native notifications there
-if you also want its other messages styled by Windows. Missing-helper failures
-retain protection and report `SAVE_UNAVAILABLE`. See the
-[save-once privacy contract](../README.md#save-an-ignored-item-or-redacted-original-once).
-
-## Before opening it
+## Before you open it
 
 - Windows and **CopyQ 16.0.0**, running as your normal Windows user. Setup looks
   for `copyq.exe` in PATH, then in `Program Files\CopyQ`, then in the per-user
   folder `%LOCALAPPDATA%\Programs\CopyQ`.
 - [PowerShell 7.2 or newer](https://github.com/PowerShell/PowerShell), available as `pwsh.exe`.
-- Extract the complete downloaded ZIP to a folder; do not run from inside it.
-  A complete repository checkout also works: open its `CopyQ-Setup.cmd` directly;
-  downloading or building a ZIP is not required.
-- Do not run as administrator. The assistant refuses an elevated session.
+- The complete folder: an extracted ZIP or a Git clone. Do not run Setup from
+  inside the ZIP.
+- Do not run as administrator. Setup refuses an elevated session.
 - Windows may mark a downloaded script as untrusted. Review its source first. If
   Windows blocks the ZIP, use its Properties > Unblock before extracting, where
   available. The launcher does not change execution policy or disable security.
-  Organisation-managed execution restrictions must be respected.
+  Respect restrictions your organisation manages.
 
 The ZIP is unsigned. A published SHA-256 helps check that a file matches the
 release, but is not a publisher signature. Download only from the intended
-repository/release. There is no download-and-execute pipeline or telemetry.
+repository. Setup has no telemetry.
 
-## Normal setup
+## Install or update
 
-1. Double-click **CopyQ-Setup.cmd**. The console remains available for secure
-   Azure input if you explicitly choose that operation.
-2. Nothing is selected initially. Check the commands to install or update;
-   the separate **Installed** column shows what you already have. Each row
-   includes a short description. Use **Select installed commands** to select
-   existing suite commands for update, or **Advanced** for an explicit preset.
-   Unchecked commands stay installed and unchanged. **Uncheck all** only clears
-   the checkboxes; it does not clear shortcut edits or uninstall anything.
-3. Existing shortcuts are retained automatically. Open **Advanced** to edit them
-   or load/save a profile. Shortcut override fields start blank: blank keeps the
-   current shortcut (or package default for a new command). Hover over a field
-   to see the current value; enter a value only to change it. `-` clears it, and
-   semicolons separate multiple shortcuts. Each review reads current settings.
-   `Meta` means the Windows key. A command you switched off in CopyQ is updated
-   but stays off, and so does a global shortcut you switched off; the review
-   lists both. Switch them on again in CopyQ (F6). Entering a different global
-   shortcut also switches that shortcut on. One exception: if you select a
-   protection command that is off to replace the one that is on, it is switched
-   on, so that you are not left without protection. Profiles from another package are allowed, but
-   review warns that the commands come from the current package.
-4. Click **Review changes**. The **Summary** names commands to add or update,
-   explains required partners, gives the preserved-command count, and lists
-   missing tools or restart requirements. Undo includes its partner; Show
-   Frequent includes the router. Router and standalone protection are mutually
-   exclusive. Selected command bodies replace local edits. Changing a checkbox
-   or shortcut invalidates the review and disables installation until reviewed
-   again. Missing prerequisites block installation; prepare them or uncheck the
-   affected command. **Already up to date** means no installation is needed.
-5. Click **Install / update**, read the confirmation and approve it. The assistant
-   backs up command definitions only, applies the selected updates, and reads
-   the installed definitions back. A conflicting protection handler is removed
-   only as disclosed in the confirmation. Protection is placed first.
-6. Installation checks run automatically. The result clearly says that checks
-   passed, that a restart is required, or that the installation needs attention.
-   If the Undo listener was actually added or updated, exit CopyQ completely and
-   start it again before using Undo. Rechecking definitions is not proof that an
-   event listener is active. The assistant never closes CopyQ for you.
-7. Try the chosen features with disposable text or images. These real operations
-   are not proved by the automatic definition/dependency checks.
+Double-click **CopyQ-Setup.cmd**. A console opens too; leave it open until you are
+done.
 
-No JSON interpretation is required. **Technical details** retains diagnostic
-fields; **Advanced** holds presets, profiles, shortcut editing, Azure configuration,
-recovery, and **Check installation again**. If post-install checking failed or
-timed out, this action rechecks the last installation without applying it again.
+| You want to | Do this |
+|---|---|
+| Update everything you have | Press the blue button, **Update all … commands** |
+| Install or update some commands | Tick them, then press the blue button |
+| Start from scratch | **More → Tick the essentials**, then press the blue button |
+| Clear the ticks | **Untick all**. Nothing is uninstalled |
+| See what changed most recently | **Sort by → Last updated, newest first**, or click the **Last updated** heading |
 
-Each operation normally takes seconds. Errors stop the operation and appear in
-the status area; do not interpret a missing dependency as a working feature.
-Each request to CopyQ waits at most 20 seconds for CopyQ to accept it and 20 more
-for the answer. The Python and Tesseract checks run those programs without a time
-limit. Start CopyQ in the same Windows account before retrying a connection failure.
+Setup then asks one question that names every change: what is installed, updated or
+removed, what is included because your choice needs it, and how many other commands
+stay as they are. After you agree, it saves a backup, installs, reads the commands
+back from CopyQ and checks them. The message at the top says how it went.
 
-### Update other commands while leaving translation alone
+If it asks you to restart CopyQ, exit CopyQ completely and start it again. Undo
+works only after that. Setup never closes CopyQ for you.
 
-For a router-only update, check **Clipboard Router** → **Review changes** →
-**Install / update**. Use **Uncheck all** first only if you have other boxes
-checked. Installed shortcut customizations are retained automatically.
+### What the Status column means
 
-For a larger update, use **Select installed commands**, then uncheck
-**Translate to English** before reviewing. Alternatively, load an Advanced
-profile that excludes `canonical.translate-en`. Leave **Advanced → Configure
-Azure** alone. An unchecked translation command is preserved
-exactly as installed; it is not updated, disabled or removed. Its credentials and
-region are not changed, and missing Azure prerequisites do not block the other
-selected commands. This does not repair an unavailable translation service.
+- **Up to date**: CopyQ has the same command as this folder.
+- **Update available**: installing it again would change it. Usually this folder has
+  a newer version. It can also mean that you edited the command in CopyQ; updating
+  replaces your edits, but keeps your shortcuts. **Clipboard Router** and **Secret
+  Protection (Standalone)** also show it when they are not first in CopyQ's list.
+- **Not installed**: CopyQ does not have it.
+- **No longer in the suite**: it came from this suite, which has since dropped it.
+  **Update all** removes it, and so does ticking it. Nothing removes it silently.
+- **switched off**: you disabled it in CopyQ. An update leaves it off.
+- **Needs …**: a tool is missing. **Update all** leaves such a command out. See
+  [Tools for some commands](#tools-for-some-commands).
 
-Keep existing working Moonlander commands unchecked too if you only want to
-update the general tools. Their command definitions and shortcuts are preserved.
+### Good to know
 
-## What verification proves
+- Commands you do not tick stay installed and unchanged, and so do commands that are
+  not from this suite.
+- Undo Delete and Move to Trash (Undoable) come together. Show Frequent includes
+  Clipboard Router.
+- A global shortcut you switched off stays off when the command is updated. One
+  exception for whole commands: if you replace the active protection command by one
+  that is switched off, the new one is switched on, so that you are not left without
+  protection.
+- The three original Moonlander commands without suite IDs are recognized by their
+  exact names, shortcuts and code. Updating one replaces it instead of adding a
+  second copy. Modified ones are not adopted.
 
-The Summary translates these checks into plain language. The following field
-names are only for the optional Technical details view and CLI output.
+## Check for updates
 
-- `definitionsVerified`: selected command bodies, fields, shortcuts, ordering
-  and preservation of unselected commands match the planned native export.
-- `helperChecks`: selected embedded classifiers/validators execute on harmless
-  fixed inputs. These checks do not copy anything to the Windows clipboard.
-  If installed definitions differ, helper execution is skipped and reported as
-  not verified. The command snapshot is checked again before helper execution.
-- `missingDependencies`: required tools or Azure helper/credential files that
-  were not found. Python/Pygments import and Tesseract language availability are
-  checked by the existing dependency report.
-- It does **not** automatically send text to Azure, exercise your physical
-  copy/paste shortcuts, or prove every renderer works in every application.
-  `externalServicesTested` and `clipboardPasteTested` explicitly remain false.
+**Check for updates** does two things:
 
-After configuring a feature, try one disposable item: translate `hello`, render
-a Markdown heading, highlight a short program, or OCR a nonprivate test image.
-Use the existing [command catalogue](commands/COMMANDS.md) for activation details.
+1. It reads the commands in CopyQ again and compares them with this folder.
+2. It downloads one small public file, [updates.json](../manifest/updates.json), from
+   this repository and compares its date with yours. Nothing about you, your PC or your
+   commands is sent, apart from what any web request reveals, such as your IP address.
+   Setup never does this by itself.
 
-## Dependencies and Azure
+If GitHub has a newer version, the message names what changed and the button becomes
+**Get the new version**:
 
-The assistant does not install third-party software or upgrade CopyQ. This first
-version uses official guidance, not hardcoded download URLs or silent WinGet
-transactions. You can use your normal package manager, including Microsoft's
-open-source [WinGet](https://github.com/microsoft/winget-cli), independently.
+- **Git clone:** Setup runs `git pull --ff-only origin main` in this folder and opens
+  again. If you changed files here, or are on another branch, Git may refuse, and the
+  folder stays as it was.
+- **ZIP copy:** your browser downloads the new ZIP. Extract it and open
+  `CopyQ-Setup.cmd` in the new folder.
+
+Getting the new version changes only the files in the folder. Your commands in CopyQ
+change when you press the blue button.
+
+## Which protection command?
+
+- **Clipboard Router** keeps secrets out of saved history, sorts copied text into tabs
+  and builds the Frequent list. The name is about tabs, not networking.
+- **Secret Protection (Standalone)** only keeps secrets out of saved history.
+
+Use one, not both. If you install one while you have the other, Setup removes the other
+and says so in its question. Both include the notification that lets you save an ignored
+item once; it uses `snoretoast.exe`, which comes with CopyQ. See the
+[comparison](../README.md#clipboard-router-or-secret-protection-standalone) and the
+[save-once rules](../README.md#save-an-ignored-item-or-redacted-original-once).
+
+## Shortcuts
+
+Updates keep the shortcuts you have. To change one, use **More → Change shortcuts**, click
+it in the list and type a new one, such as `Ctrl+Shift+T`. The command is then ticked, and
+the blue button saves the change. Leave the box empty for no shortcut, and put a semicolon
+between several. **Shortcut in CopyQ** works in CopyQ's window; **Shortcut anywhere** works in
+every program. `Win` is the Windows key, which CopyQ calls `Meta`.
+
+## Save your choices for another PC
+
+**More → Save my choices** saves which commands you ticked, or all your installed suite
+commands if none is ticked, with their shortcuts. **More → Load saved choices** ticks them
+again. The file holds no commands, keys or clipboard items. Choices that name a command
+this version does not have are refused; ones that name a dropped command load without it.
+
+For your complete personal set, including your own and community commands, use CopyQ
+**F6 → select all → Save Commands**, and store that file privately: a command can contain a
+personal path or a password.
+
+## Undo, and when something goes wrong
+
+**More → Undo the last installation** puts back the commands you had before it. It works
+only while CopyQ still has exactly the commands that installation left. If you changed
+commands since, Setup refuses instead of overwriting them. Restart CopyQ if Undo Delete was
+among the changes.
+
+If a check after an installation could not finish, **More → Check the last installation
+again** repeats only the check. **More → Technical details** has the exact reason for a
+problem.
+
+Each installation that changes something creates a private folder under
+`%LOCALAPPDATA%\CopyQCommandSuite\setup` with `before.ini` (your previous commands),
+`candidate.ini` (the new ones) and `receipt.json`. These can contain your own command
+code, so keep them private. To put commands back by hand, load `before.ini` in CopyQ with
+**F6 → Load Commands**, after removing the ones it replaces.
+
+The receipt's `result` says how far an installation got:
+
+- `prepared`: the backup is saved; an interruption may have come before or after the change.
+- `installed`: CopyQ gave back exactly the planned commands.
+- `failed`: the receipt also says whether your previous commands were restored, untouched,
+  left alone because something else changed them, or could not be confirmed.
+- `restored`: the previous commands are back.
+
+Each request to CopyQ waits at most 20 seconds for CopyQ to accept it and 20 more for the
+answer.
+
+## What the check proves
+
+Setup checks that the commands in CopyQ are the planned ones, that your other commands are
+unchanged, that the text checks inside the commands work on harmless fixed samples, and
+that the needed tools are present. It does not copy or paste anything, press your
+shortcuts, or prove that every tool works in every application. Try the commands you use
+with text or images that do not matter.
+
+## Tools for some commands
+
+Setup does not install other software.
 
 | Feature | Official source / requirement |
 |---|---|
@@ -155,73 +171,16 @@ open-source [WinGet](https://github.com/microsoft/winget-cli), independently.
 | Markdown | [marked](https://github.com/markedjs/marked), Node.js and its CLI (`marked.cmd`) |
 | Highlighting | [Python](https://www.python.org/downloads/windows/) and [Pygments](https://pygments.org/) in the interpreter used by `py -3` or `python.exe` |
 | OCR | [Tesseract installation guidance](https://tesseract-ocr.github.io/tessdoc/Installation.html), including `eng` and `heb` data |
-| Translation | PowerShell 7 and your Azure Translator resource |
 | Moonlander | [Moonlander Custom Config](https://github.com/YiftahCooper/Moonlander-Custom-Config) |
 
-**Configure Azure** is a separate, confirmed operation. If an encrypted key
-already exists, it reuses that key without replacing its bytes or requesting
-it again. The existing region configuration is reused unless a region override
-is supplied; if missing, the console asks for the resource region. If no key
-exists, secure key entry is requested. The operation prepares helper files and
-configuration independently of command installation. A command rollback does not revert credentials. On another
-Windows account or machine, configure the key again; do not assume a copied
-DPAPI file will be decryptable. Keys never enter the profile.
+After installing one, press **Check for updates** and the command can be installed.
 
-The script also exposes `-ReuseExistingCredential` for an explicit migration
-without key replacement. File/dependency checks do not prove the key can be
-decrypted by the current account or that Azure accepts it; test translation
-from your normal Windows account using disposable text.
+## Without the window
 
-## Your reusable profile and personal command backup
-
-**Save profile** saves the selected suite identities, their shortcuts and the package
-digest. It includes an Azure region only if the profile you loaded had one; it does
-not read the region from your Azure configuration. **Select installed commands** loads
-the suite commands and shortcuts actually present in CopyQ; then save the profile.
-The three original Moonlander wrappers without suite IDs are recognized by their
-exact names, expected F13/F19/F22 shortcuts and known wrapper code. Discovery is
-read-only: their script bodies and IDs are not rewritten. Selecting one and
-confirming installation explicitly updates that existing command to the packaged
-version rather than adding a duplicate. Leave them unchecked to preserve them.
-Modified or ambiguous legacy wrappers are not silently adopted; duplicate
-Moonlander identities stop discovery/preview with `DUPLICATE_IDENTITY`.
-Profiles do not contain command bodies, API keys, clipboard items or arbitrary
-application preferences. They cannot reproduce unrelated community commands or
-custom script edits. Identities not present in the current package are
-refused when loading in the wizard (or during CLI preview), never silently discarded.
-
-For your complete personal command selection, use CopyQ F6 > select all > Save
-Commands, and store that native INI privately. A command may contain a personal
-path or embedded credential even though this export contains no clipboard history.
-Keep API keys separately in a password manager. Reinstall external tools normally.
-
-## Failure, interruption and command-only rollback
-
-Each changed installation creates a fresh private directory beneath
-`%LOCALAPPDATA%\CopyQCommandSuite\setup`, containing `before.ini`, `candidate.ini`
-and `receipt.json`. Native exports may contain personal command code; keep these
-private. Receipts contain IDs, hashes and status, not clipboard content or keys.
-
-- `prepared`: backup and candidate are durable; interruption may have happened
-  before or after applying commands. Select the same commands and use **Advanced >
-  Check installation again**, or use **Restore commands** with that receipt.
-- `installed`: native readback matched; dependencies or manual feature checks
-  may still need attention. Repeating the same install produces `unchanged`.
-- `failed`: the receipt records whether restoration succeeded, was unnecessary,
-  could not be verified, or was refused because commands changed independently.
-  The Summary says which of these happened.
-- `restored`: the pre-installation native command set was read back successfully.
-
-**Restore commands** restores the pre-installation set only if the current set
-still matches the recorded candidate (or already matches the backup). It refuses
-to overwrite later edits or a changed backup. On refusal, use F6 to inspect and
-save the current commands before choosing a manual restoration. There is no force
-button. Restart CopyQ after restoring script commands.
-
-The installation never exports clipboard history, changes CopyQ preferences,
-installs autostart, or removes tabs. Enabling the existing undo listener can prune
-expired trash during normal script loading; this is its documented behaviour,
-not a setup backup/migration operation.
+`scripts/Setup-CopyQ.ps1` has the same steps as separate modes, for scripts: `-Mode
+ExportProfile`, `Preview`, `Install` and `Verify` use a file of saved choices
+(`-ProfilePath`), and `Restore` uses a receipt (`-ReceiptPath`). `Install` and `Restore` need
+`-ConfirmInstall`.
 
 ## Build a distributable ZIP
 

@@ -2,6 +2,7 @@
   "schema": 1,
   "license": "GPL-3.0-only",
   "copyqVersion": "16.0.0",
+  "repository": "https://github.com/YiftahCooper/CopyQ-Command-Suite",
   "companionRepositories": {
     "moonlander": "https://github.com/YiftahCooper/Moonlander-Custom-Config"
   },
@@ -9,7 +10,7 @@
     {
       "group": "canonical",
       "output": "commands/bundles/canonical.ini",
-      "count": 15
+      "count": 14
     },
     {
       "group": "moonlander",
@@ -19,7 +20,7 @@
     {
       "group": "all",
       "output": "commands/bundles/all.ini",
-      "count": 18
+      "count": 17
     }
   ],
   "commands": [
@@ -80,22 +81,6 @@
       "provenance": "independent-rewrite",
       "inspiredBy": [
         "https://github.com/hluk/copyq-commands/blob/master/commands/remove-background-and-text-colors.ini"
-      ]
-    },
-    {
-      "identity": "canonical.translate-en",
-      "name": "Translate to English",
-      "group": "canonical",
-      "source": "src/runtime/translate.js",
-      "output": "commands/individual/translate-to-english.ini",
-      "dependencies": [
-        "CopyQ 16",
-        "PowerShell 7",
-        "Azure Translator"
-      ],
-      "provenance": "independent-rewrite",
-      "inspiredBy": [
-        "https://github.com/hluk/copyq-commands/blob/master/commands/translate-to-english.ini"
       ]
     },
     {
@@ -289,6 +274,12 @@
       "companion": "moonlander"
     }
   ],
+  "retired": [
+    {
+      "identity": "canonical.translate-en",
+      "name": "Translate to English"
+    }
+  ],
   "referenceOnly": [
     {
       "name": "Render HTML",
@@ -393,6 +384,7 @@
     "LICENSE",
     "CHANGELOG.md",
     "manifest/public-commands.json",
+    "manifest/updates.json",
     "src/commands.js",
     "src/core-node.js",
     "src/frequency.js",
@@ -403,16 +395,11 @@
     "src/public-commands.js",
     "scripts/Build-PublicCommands.ps1",
     "scripts/Test-Dependencies.ps1",
-    "scripts/Install-CopyQTranslation.ps1",
-    "scripts/Set-CopyQAzureTranslator.ps1",
-    "scripts/Invoke-CopyQAzureTranslation.ps1",
-    "modules/CopyQ.Translation.psm1",
     "tests/core.test.js",
     "tests/shared-core.test.js",
     "tests/utility-repairs.test.js",
     "tests/public-package.test.js",
     "tests/moonlander-commands.test.js",
-    "tests/translation-helper.Tests.ps1",
     "tests/dependencies.Tests.ps1",
     "tests/ocr-integration.Tests.ps1",
     "tests/copyq-runtime.Tests.ps1",
@@ -422,7 +409,6 @@
     "commands/individual/move-to-trash-undoable.ini",
     "commands/individual/undo-delete.ini",
     "commands/individual/remove-background-and-text-colors.ini",
-    "commands/individual/translate-to-english.ini",
     "commands/individual/render-markdown.ini",
     "commands/individual/highlight-code.ini",
     "commands/individual/copy-text-in-image.ini",
@@ -457,7 +443,6 @@
     "src/runtime/move-to-trash.js",
     "src/runtime/undo-delete.js",
     "src/runtime/sanitize-html.js",
-    "src/runtime/translate.js",
     "src/runtime/render-markdown.js",
     "src/runtime/highlight-code.js",
     "src/runtime/ocr.js",
@@ -486,11 +471,12 @@
     "scripts/Build-SetupPackage.ps1",
     "scripts/setup/command-plan.js",
     "scripts/setup/bridge.js",
-    "scripts/setup/wizard.ps1",
+    "modules/CopyQ.SetupWindow.psm1",
     "docs/SETUP.md",
     "tests/setup-plan.test.js",
     "tests/setup-host.Tests.ps1",
     "tests/setup-ui.Tests.ps1",
+    "tests/setup-update.Tests.ps1",
     "tests/setup-package.Tests.ps1"
   ],
   "alternatives": [

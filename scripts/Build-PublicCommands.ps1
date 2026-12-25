@@ -4,6 +4,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $repoRoot 'modules\CopyQ.Isolated.psm1') -Force
+Import-Module (Join-Path $repoRoot 'modules\CopyQ.Setup.psm1') -Force
 $manifestPath = Join-Path $repoRoot 'manifest\public-commands.json'
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
@@ -75,7 +76,7 @@ if ($modelResult.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($modelJson)) {
     throw "PUBLIC_COMMAND_MODEL_FAILED: $($modelResult.StdErr)"
 }
 $model = $modelJson | ConvertFrom-Json
-if (@($model.commands).Count -ne 18) { throw 'PUBLIC_COMMAND_COUNT_INVALID' }
+if (@($model.commands).Count -ne 17) { throw 'PUBLIC_COMMAND_COUNT_INVALID' }
 if (@($model.alternatives).Count -ne 1) { throw 'PUBLIC_ALTERNATIVE_COUNT_INVALID' }
 
 $session = 'cqpub-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -147,6 +148,7 @@ try {
         }
         [IO.File]::WriteAllText($destination, $files[$destination], [Text.UTF8Encoding]::new($false))
     }
+    Update-CopyQSetupUpdateList $repoRoot
 
     [pscustomobject]@{
         Individual = @($manifest.commands).Count

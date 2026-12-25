@@ -26,13 +26,13 @@ test("Moonlander commands resolve their companion runtime from LOCALAPPDATA", ()
   }
 });
 
-test("public command model contains fifteen canonical and three Moonlander commands", () => {
+test("public command model contains fourteen canonical and three Moonlander commands", () => {
   const first = buildPublicCommands();
   const second = buildPublicCommands();
   assert.equal(first.schema, 2);
-  assert.equal(first.commands.length, 18);
+  assert.equal(first.commands.length, 17);
   assert.deepEqual(first, second);
-  assert.equal(new Set(first.commands.map((entry) => entry.internalId)).size, 18);
-  assert.equal(first.commands.filter((entry) => /^canonical\./.test(entry.internalId)).length, 15);
+  assert.equal(new Set(first.commands.map((entry) => entry.internalId)).size, 17);
+  assert.equal(first.commands.filter((entry) => /^canonical\./.test(entry.internalId)).length, 14);
   assert.equal(first.commands.filter((entry) => /^moonlander\./.test(entry.internalId)).length, 3);
 });

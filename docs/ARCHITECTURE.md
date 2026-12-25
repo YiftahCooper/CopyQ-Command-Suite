@@ -28,7 +28,11 @@ every feature in the suite. No extra runtime module installation is required.
 | Reading the selection of another application | `src/runtime/command-source.js` |
 | Throwaway CopyQ sessions for the build and the tests | `modules/CopyQ.Isolated.psm1` |
 | Command identities, names, shortcuts and activation flags | `src/commands.js` |
-| Published source/output map and compatibility metadata | `manifest/public-commands.json` |
+| Published source/output map, dropped commands and compatibility metadata | `manifest/public-commands.json` |
+| When each command last changed (generated) | `manifest/updates.json` |
+| Setup: what it does | `modules/CopyQ.Setup.psm1` |
+| Setup: the window and its wording | `modules/CopyQ.SetupWindow.psm1` |
+| Setup: planning changes and comparing commands, inside CopyQ | `scripts/setup/command-plan.js`, `scripts/setup/bridge.js` |
 
 Core modules are ordinary JavaScript modules: they can be imported directly in
 Node and have no dependency on a running CopyQ server. The `core-node.js`,
@@ -95,8 +99,8 @@ Each runtime command declares its required modules. `src/runtime/command-source.
 combines them with its body. The existing PowerShell builder exports the result
 through an isolated CopyQ 16 session. The final INI contains all required code:
 CopyQ does not need Node, these source files, `require()` from disk, or the checkout
-to run a core command. Optional external tools for OCR, translation and rendering
-are unchanged.
+to run a core command. OCR, highlighting and Markdown rendering
+use their optional external tools.
 
 The small generated module shim resolves embedded modules only; it cannot load
 files or packages. It is generated deterministically, without a new build-tool
@@ -134,7 +138,7 @@ the item. Remove the extra handler rather than ignoring that notification.
 Whichever handler is chosen must be the first automatic command: a later guard
 cannot undo earlier commands' writes or network requests.
 
-The standalone alternative is **not** bundled into `all.ini`. There are still 18
+The standalone alternative is **not** bundled into `all.ini`. There are 17
 commands in the integrated suite, with one additional optional alternative. The
 Moonlander bundle and its F13/F19/F22 ownership remain unchanged.
 
@@ -186,8 +190,7 @@ Use Windows and a normal-user PowerShell 7 session in the repository root.
 The exporter requires CopyQ **16.0.0** for repeatable output. The tested toolchain
 uses Node 24 with npm, Git for Windows, and Pester **3.4.0**; Pester 5 assertion
 syntax is not interchangeable. OCR and highlighting tests need their external
-tools. Translation tests use synthetic credentials and mocked HTTP responses,
-not a live Azure subscription. Start every throwaway CopyQ with
+tools. Start every throwaway CopyQ with
 `Start-IsolatedCopyQServer`: its windows and messages stay on a separate, invisible
 Windows desktop, and it does not collect what you copy meanwhile.
 
@@ -201,11 +204,19 @@ $copyqTests = Invoke-Pester .\tests -PassThru
 if ($copyqTests.FailedCount) { throw 'CopyQ tests failed' }
 ```
 
-The build generates 18 individual commands, one standalone protection
+The build generates 17 individual commands, one standalone protection
 alternative, and three bundles. It imports the generated files back into an
 isolated CopyQ session to check them. Building does not install commands into
 the normal CopyQ session. Repeating a build rewrites the generated exports;
 resolve failed tests before activating or publishing changes.
+
+The build also updates `manifest/updates.json`. It holds a digest and a date for each
+command and for the suite, and a date moves only when its digest does. Setup shows these
+dates, and its **Check for updates** button compares the copy on `main` with the local
+one. A Node test fails when a command or a Setup file changed without a new build.
+
+To drop a command, remove its sources and add its identity and name to `retired` in
+`manifest/public-commands.json`. Setup then offers to remove it from CopyQ.
 
 For command backups, use CopyQ's native **Save Commands** / **Load Commands**
 format. A naive `JSON.stringify(commands())` round-trip loses regular-expression
