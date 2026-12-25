@@ -52,6 +52,8 @@ works only after that. Setup never closes CopyQ for you.
   replaces your edits, but keeps your shortcuts. **Clipboard Router** and **Secret
   Protection (Standalone)** also show it when they are not first in CopyQ's list.
 - **Not installed**: CopyQ does not have it.
+- **Not checked**: Setup could not read your commands, usually because CopyQ is not
+  running. Start it and press **Check for updates**.
 - **No longer in the suite**: it came from this suite, which has since dropped it.
   **Update all** removes it, and so does ticking it. Nothing removes it silently.
 - **switched off**: you disabled it in CopyQ. An update leaves it off.
@@ -85,7 +87,7 @@ works only after that. Setup never closes CopyQ for you.
 If GitHub has a newer version, the message names what changed and the button becomes
 **Get the new version**:
 
-- **Git clone:** Setup runs `git pull --ff-only origin main` in this folder and opens
+- **Git clone:** Setup gets it from this repository with `git pull --ff-only` and opens
   again. If you changed files here, or are on another branch, Git may refuse, and the
   folder stays as it was.
 - **ZIP copy:** your browser downloads the new ZIP. Extract it and open

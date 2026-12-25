@@ -105,13 +105,19 @@ Describe 'Getting the new version with Git' {
         [IO.File]::WriteAllText("$origin\file.txt",'old');Invoke-TestGit $origin @('add','.') | Out-Null;Invoke-TestGit $origin @('commit','-qm','one') | Out-Null
         Invoke-TestGit $work @('clone','-q',$origin,$copy) | Out-Null
         [IO.File]::WriteAllText("$origin\file.txt",'new');Invoke-TestGit $origin @('commit','-qam','two') | Out-Null
-        $script:clone=[pscustomobject]@{Root=$copy}
+        $script:clone=[pscustomobject]@{Root=$copy;Repository=$origin}
     }
     It 'brings the folder up to date and keeps other files in it' {
         [IO.File]::WriteAllText("$copy\mine.txt",'mine')
         Update-CopyQSetupPackage $clone
         [IO.File]::ReadAllText("$copy\file.txt") | Should Be 'new'
         [IO.File]::ReadAllText("$copy\mine.txt") | Should Be 'mine'
+    }
+    It 'gets the version it checked for, also in a clone of somebody else''s fork' {
+        Invoke-TestGit $work @('clone','-q',$copy,'fork') | Out-Null
+        Invoke-TestGit $copy @('remote','set-url','origin',"$work\fork") | Out-Null
+        Update-CopyQSetupPackage $clone
+        [IO.File]::ReadAllText("$copy\file.txt") | Should Be 'new'
     }
     It 'leaves local changes and local commits alone' {
         [IO.File]::WriteAllText("$copy\file.txt",'edited')

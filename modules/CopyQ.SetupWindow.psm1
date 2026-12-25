@@ -31,7 +31,7 @@ $script:Descriptions = @{
 #region Words. No window needed, so tests can call these directly.
 function Format-CopyQCount([int] $Count, [string] $Noun = 'command') { "$Count $Noun$(if ($Count -ne 1) {'s'})" }
 
-function Format-CopyQDate([datetime] $Date) { $Date.ToLocalTime().ToString('d MMM yyyy',[cultureinfo]::InvariantCulture) }
+function Format-CopyQDate([datetime] $Date) { $Date.ToLocalTime().ToString('d MMM yyyy, HH:mm',[cultureinfo]::InvariantCulture) }
 
 # CopyQ stores ctrl+shift+t and calls the Windows key Meta.
 function Format-CopyQShortcut([string] $Shortcut) {
@@ -51,8 +51,8 @@ function Get-CopyQOverview([int] $Installed, [int] $Updates, [string[]] $Retired
     }
     $source=switch ($Online) {
         'newest' {"This is the newest version, from $date."}
-        'offline' {"GitHub could not be reached, so your commands were only compared with the version on this PC, from $date."}
-        'missing' {"GitHub has no list of updates, so your commands were only compared with the version on this PC, from $date."}
+        'offline' {"Setup could not check for a newer version: GitHub could not be reached. Your commands were only compared with the version on this PC, from $date."}
+        'missing' {"Setup could not check for a newer version: GitHub has no list of updates. Your commands were only compared with the version on this PC, from $date."}
         default {"Compared with the version on this PC, from $date. Check for updates also asks GitHub."}
     }
     $left=if ($Blocked.Count) {"Left out because a tool is missing: $($Blocked -join ', ')."}
@@ -112,7 +112,7 @@ function Get-CopyQProblem([string] $Reason) {
         '; rollback: refused-drift;' {return New-CopyQMessage 'The installation failed' @('CopyQ now has neither your previous commands nor the new ones, so Setup left them alone. Look at them in CopyQ (F6).','Your previous commands are saved in before.ini, in the folder named in More > Technical details.')}
         '; rollback: unverified;' {return New-CopyQMessage 'The installation failed' @('Setup could not confirm which commands CopyQ has now. Make sure CopyQ is running, then use More > Undo the last installation.')}
         'COPYQ_NOT_INSTALLED' {return New-CopyQMessage 'CopyQ is not installed' @('Install CopyQ 16.0.0 and start it, then press Check for updates. If it is in an unusual folder, add that folder to PATH and open Setup again.')}
-        'COPYQ_REQUEST_FAILED|COPYQ_TIMEOUT' {return New-CopyQMessage 'CopyQ is not answering' @('Start CopyQ as your normal Windows user, then press Check for updates.')}
+        'COPYQ_REQUEST_FAILED|COPYQ_TIMEOUT' {return New-CopyQMessage 'CopyQ is not answering' @('Setup could not read your commands, so it does not know whether they are up to date.','Start CopyQ as your normal Windows user, then press Check for updates.')}
         'COPYQ_16_REQUIRED' {return New-CopyQMessage 'This needs CopyQ 16.0.0' @('You have another version of CopyQ. Nothing was changed.')}
         'DEPENDENCIES_MISSING' {return New-CopyQMessage 'A tool is missing' @($quoted,'Nothing was changed. Install the tool (More > Help says where to get it), or untick the command.')}
         'PROTECTION_CONFLICT' {return New-CopyQMessage 'Choose one protection command' @('Tick either Clipboard Router or Secret Protection (Standalone), not both. Show Frequent needs Clipboard Router.')}
@@ -238,7 +238,7 @@ function Update-CopyQButtons {
         $button.Enabled=$true
     } else {
         $ready=@(Get-CopyQReady).Count
-        $button.Text=if ($ready -gt 1) {"Update all $(Format-CopyQCount $ready)..."} elseif ($ready) {'Update 1 command...'} else {'Nothing to update'}
+        $button.Text=if ($ready -gt 1) {"Update all $(Format-CopyQCount $ready)..."} elseif ($ready) {'Update 1 command...'} elseif (@(Get-CopyQRow {param($r,$s) $s.Kind -eq 'unknown'}).Count) {'Commands not checked'} else {'Nothing to update'}
         $button.Enabled=$ready -gt 0
     }
     $button.BackColor=if ($button.Enabled) {[Drawing.Color]::FromArgb(0,95,184)} else {[Drawing.Color]::FromArgb(225,225,225)}
@@ -432,7 +432,7 @@ function New-CopyQSetupWindow([string] $Root, [switch] $JustUpdated) {
     $grid.ColumnHeadersDefaultCellStyle.Padding=[Windows.Forms.Padding]::new(2,5,2,5)
     $grid.DefaultCellStyle.Padding=[Windows.Forms.Padding]::new(2,5,2,5);$grid.DefaultCellStyle.WrapMode='True'
     $grid.DefaultCellStyle.SelectionBackColor=[Drawing.Color]::FromArgb(222,235,250);$grid.DefaultCellStyle.SelectionForeColor=[Drawing.Color]::Black
-    foreach ($spec in @('Pick','',26),@('Command','Command',130),@('Description','What it does',215),@('Use','How to use it',105),@('Local','Shortcut in CopyQ',80),@('Global','Shortcut anywhere',80),@('Status','Status',110),@('Updated','Last updated',70)) {
+    foreach ($spec in @('Pick','',26),@('Command','Command',130),@('Description','What it does',195),@('Use','How to use it',105),@('Local','Shortcut in CopyQ',80),@('Global','Shortcut anywhere',80),@('Status','Status',110),@('Updated','Last updated',95)) {
         $column=if ($spec[0] -eq 'Pick') {[Windows.Forms.DataGridViewCheckBoxColumn]::new()} else {[Windows.Forms.DataGridViewTextBoxColumn]::new()}
         $column.Name=$spec[0];$column.HeaderText=$spec[1];$column.FillWeight=$spec[2];$column.ReadOnly=$spec[0] -notin 'Pick','Local','Global'
         $column.SortMode=if ($spec[0] -in 'Command','Status','Updated') {'Automatic'} else {'NotSortable'}
@@ -440,8 +440,8 @@ function New-CopyQSetupWindow([string] $Root, [switch] $JustUpdated) {
         [void]$grid.Columns.Add($column)
     }
     $grid.Columns['Pick'].ToolTipText='Tick the commands to install or update'
-    $grid.Columns['Updated'].DefaultCellStyle.Format='d MMM yyyy';$grid.Columns['Updated'].DefaultCellStyle.FormatProvider=[cultureinfo]::InvariantCulture
-    $grid.Columns['Updated'].ToolTipText='When the command itself last changed'
+    $grid.Columns['Updated'].DefaultCellStyle.Format='d MMM yyyy, HH:mm';$grid.Columns['Updated'].DefaultCellStyle.FormatProvider=[cultureinfo]::InvariantCulture
+    $grid.Columns['Updated'].ToolTipText='When the command itself last changed, in your time zone'
     $body.Controls.Add($grid,0,1)
 
     $bottom=[Windows.Forms.TableLayoutPanel]@{Dock='Fill';AutoSize=$true;ColumnCount=3;Margin=[Windows.Forms.Padding]::new(0,8,0,0)}

@@ -329,7 +329,8 @@ function Compare-CopyQSetupUpdate($Package, [string] $RemoteList) {
     [pscustomobject]@{ available=$newer; updated=[datetime]$remote.updated; changed=@($changed | Where-Object { $newer }) }
 }
 
-# A Git copy can be brought up to date in place. Fast-forward only: Git refuses,
+# A Git copy can be brought up to date in place, from where the check looked,
+# which is not always where the copy came from. Fast-forward only: Git refuses,
 # and changes nothing, if that would overwrite or have to merge local changes.
 function Update-CopyQSetupPackage($Package, [scriptblock] $WhileWaiting = {}) {
     if (-not (Test-Path -LiteralPath (Join-Path $Package.Root '.git'))) { throw 'UPDATE_NOT_A_GIT_COPY' }
@@ -355,7 +356,7 @@ function Update-CopyQSetupPackage($Package, [scriptblock] $WhileWaiting = {}) {
     }.GetNewClosure()
     $branch=& $run @('symbolic-ref','--quiet','--short','HEAD')
     if ($branch.out -cne 'main') { throw 'UPDATE_PULL_FAILED: This copy is not on the branch "main".' }
-    $pull=& $run @('pull','--ff-only','--no-rebase','origin','main')
+    $pull=& $run @('pull','--ff-only','--no-rebase',$Package.Repository,'main')
     if ($pull.code -ne 0) { throw ('UPDATE_PULL_FAILED: ' + $pull.err) }
 }
 

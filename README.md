@@ -31,7 +31,7 @@ You need **CopyQ 16.0.0** running and [PowerShell 7.2 or newer](https://github.c
 
 **Check for updates** compares the commands in your CopyQ with the files on your PC, and asks GitHub whether there is a newer version. If there is, the button becomes **Get the new version**: a Git clone is updated in place and Setup opens again; for a ZIP copy your browser downloads the new ZIP. Your installed commands change only when you then press the blue button.
 
-**Sort by → Last updated, newest first** shows the commands that changed most recently. A date changes only when the command itself changed.
+**Sort by → Last updated, newest first** shows the commands that changed most recently. The date and time change only when the command itself changed.
 
 If a command is dropped from the suite, it is listed as **No longer in the suite**, and updating everything removes it from CopyQ. Only commands that came from this suite can be listed there.
 

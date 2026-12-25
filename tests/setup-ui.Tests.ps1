@@ -31,14 +31,14 @@ Describe 'What the Setup window says' {
         (Get-Overview @{Installed=0}).Title | Should Be 'Choose the commands you want'
     }
     It 'never claims to have asked GitHub when it has not' {
-        (Get-Overview @{}).Text | Should Match 'Compared with the version on this PC, from 25 Dec 2026'
-        (Get-Overview @{Online='offline'}).Text | Should Match 'could not be reached'
-        (Get-Overview @{Online='missing'}).Text | Should Match 'has no list of updates'
+        (Get-Overview @{}).Text | Should Match 'Compared with the version on this PC, from 25 Dec 2026, \d\d:\d\d\.'
+        (Get-Overview @{Online='offline'}).Text | Should Match '^Setup could not check for a newer version: GitHub could not be reached'
+        (Get-Overview @{Online='missing'}).Text | Should Match '^Setup could not check for a newer version'
         foreach($online in $null,'offline','missing'){(Get-Overview @{Online=$online}).Text | Should Not Match 'newest'}
         (Get-Overview @{Online='newest'}).Text | Should Match 'newest version, from 25 Dec 2026'
         $newer=Get-Overview @{Updates=2;Online=[pscustomobject]@{available=$true;updated=[datetime]'2027-01-03T10:00:00Z';changed=@('Undo Delete','To Title Case')}}
         $newer.Title | Should Be 'A newer version is on GitHub'
-        $newer.Text | Should Match '3 Jan 2027\. Changed: Undo Delete, To Title Case\.'
+        $newer.Text | Should Match '3 Jan 2027, \d\d:\d\d\. Changed: Undo Delete, To Title Case\.'
     }
     It 'asks before a change with names, consequences and a button that says what it does' {
         $plan=Get-Plan @{updated=@('canonical.dispatcher');selected=@('canonical.dispatcher')} @('canonical.dispatcher')
@@ -122,6 +122,7 @@ Describe 'The Setup window' {
         $ui.Grid.Rows.Count | Should Be 18
         @($ui.Grid.Rows | Where-Object {$_.Cells['Pick'].Value}).Count | Should Be 0
         @($ui.Grid.Rows | Where-Object {-not $_.Cells['Description'].Value -or -not $_.Cells['Updated'].Value}).Count | Should Be 0
+        foreach($row in $ui.Grid.Rows){$row.Cells['Updated'].FormattedValue | Should Be $row.Cells['Updated'].Value.ToString('d MMM yyyy, HH:mm',[cultureinfo]::InvariantCulture)}
     }
     It 'shows where every command stands without ticking any' {
         Use-Installed 'canonical.dispatcher' 'update';Use-Installed 'canonical.undo-delete' 'current' @('ctrl+z');Use-Installed 'canonical.translate-en';Use-Installed 'canonical.ocr' 'current' @() @('meta+ctrl+t')
@@ -264,6 +265,9 @@ Describe 'The Setup window' {
         $ui.Title.Text | Should Be 'CopyQ is not answering'
         (Get-Row 'canonical.dispatcher').Cells['Status'].Value | Should Be 'Not checked'
         $ui.ApplyButton.Enabled | Should Be $false;$ui.CheckButton.Enabled | Should Be $true
+        $ui.ApplyButton.Text | Should Be 'Commands not checked';$ui.Text.Text | Should Match 'does not know whether they are up to date'
+        $setupFake.BridgeError='';$setupFake.Status['canonical.dispatcher']='current';$setupFake.Update=[pscustomobject]@{available=$false;updated=[datetime]'2026-12-25';changed=@()};Push $ui.CheckButton
+        $ui.ApplyButton.Text | Should Be 'Nothing to update'
     }
     It 'loads saved choices, skips retired commands and refuses unknown ones' {
         Open-Window
