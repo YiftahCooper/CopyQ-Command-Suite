@@ -74,6 +74,10 @@ function nativeSecretNotice(request) {
 // placeholder. Keep the complete generated action free of that placeholder.
 module.exports = function nativeNotificationSource() {
   const source = copyq([saveOnce.functionSource(), nativeSecretNotice.toString().replace(/\r\n/g, '\n')], ["secrets"]);
-  if (source.includes('%1')) throw new Error('UNSAFE_NOTIFICATION_PLACEHOLDER');
-  return source + '\nnativeSecretNotice';
+  // The whole action becomes one Windows command line, which can hold 32,767
+  // characters. Comments and indentation stay in the readable copies only.
+  const compact = source.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('//')).join('\n');
+  if (compact.includes('%1')) throw new Error('UNSAFE_NOTIFICATION_PLACEHOLDER');
+  if (compact.length + (compact.match(/"/g) || []).length > 30000) throw new Error('NOTIFICATION_WORKER_TOO_LONG');
+  return compact + '\nnativeSecretNotice';
 };

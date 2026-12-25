@@ -11,19 +11,22 @@ every feature in the suite. No extra runtime module installation is required.
 | Secret detection, redaction and safety decisions | `src/core/secrets.js` |
 | Shared protection notifications and filtering | `src/runtime/secret-protection-fragment.js` |
 | Browser-image capture recovery shared by both protection options | `src/runtime/clipboard-image.js` |
+| Recovery of missing plain text shared by both protection options | `src/runtime/clipboard-text.js` |
 | Confirmed one-time save notification action | `src/runtime/secret-save-once.js` |
 | Native Windows notification transport | `src/runtime/secret-native-notification.js` |
 | URL recognition and credential URL rules | `src/core/urls.js` |
 | Technical artifact detection | `src/core/artifacts.js` |
-| Source-code detection | `src/core/code.js` |
+| Source-code detection, for routing and for secret redaction | `src/core/code.js` |
 | Destination precedence | `src/core/routing.js` |
 | Frequency identity, migration, counts and dismissal | `src/core/frequency.js` |
 | Trash expiry | `src/core/trash.js` |
 | Markdown detection | `src/core/markdown.js` |
 | Title/upper/lower casing | `src/core/casing.js` |
-| HTML colour cleanup | `src/core/html.js` |
+| HTML colour cleanup and conversion to plain text | `src/core/html.js` |
 | JSON and regex validation | `src/core/json.js`, `src/core/regex.js` |
 | Individual CopyQ command bodies | One file per command under `src/runtime/` |
+| Reading the selection of another application | `src/runtime/command-source.js` |
+| Throwaway CopyQ sessions for the build and the tests | `modules/CopyQ.Isolated.psm1` |
 | Command identities, names, shortcuts and activation flags | `src/commands.js` |
 | Published source/output map and compatibility metadata | `manifest/public-commands.json` |
 
@@ -39,17 +42,19 @@ implementations. The old `shared-core.js` implementation monolith is gone.
 embeds only the requested core modules and their dependencies. For example:
 
 - Title case includes casing, not secret detection or frequency tracking.
-- Markdown includes Markdown detection, not the router.
+- Markdown includes Markdown and code detection, not the router.
 - Undo includes frequency-state recovery, not secret detection or text routing.
-- Protection-only includes secrets and their common/URL helpers, not routing or
-  frequency tracking.
-- Clipboard Router includes safety, routing and frequency modules.
+- Protection-only includes secrets, their common/URL/code helpers and HTML-to-text
+  conversion, not routing or frequency tracking.
+- Clipboard Router includes safety, routing, HTML-to-text and frequency modules.
 
 The one-time save action belongs to protection, not routing. Both variants embed
 `secret-save-once.js` and `secret-native-notification.js` with only their secret
 core dependencies. An asynchronous `action()` receives generated code containing
 a fingerprint, random notice IDs and an optional router destination, never
 original text or event MIME data.
+The action is passed as one Windows command line of at most 32,767 characters, so
+the builder removes its comments and indentation and refuses one that is too long.
 The builder forbids CopyQ's percent-1 substitution placeholder in that worker so
 `action()` cannot implicitly inject clipboard text. Routing is not blocked while
 the toast waits. SnoreToast has its own bounded activation wait; no resident
@@ -161,6 +166,16 @@ chaining, image-tab placement and byte-exact PNG storage; it does not claim to
 reproduce WhatsApp's native clipboard producer. Live WhatsApp acceptance is a
 separate check.
 
+## Copies without plain text
+
+CopyQ reads each clipboard format separately. While another program holds the
+clipboard, `text/plain` can come back empty although the HTML was read, and the
+item then reaches automatic commands without any text to check. CopyQ also saves
+an item unchanged when an automatic command fails with an error. The shared
+fragment therefore restores the missing text before classification, and leaves
+the item out if that or the classification throws. File lists pass as before, and so do images
+unless their HTML holds a secret.
+
 ## Verification and recovery
 
 Run `npm test`, `npm run build`, and the PowerShell tests. Tests execute feature
@@ -172,7 +187,9 @@ The exporter requires CopyQ **16.0.0** for repeatable output. The tested toolcha
 uses Node 24 with npm, Git for Windows, and Pester **3.4.0**; Pester 5 assertion
 syntax is not interchangeable. OCR and highlighting tests need their external
 tools. Translation tests use synthetic credentials and mocked HTTP responses,
-not a live Azure subscription.
+not a live Azure subscription. Start every throwaway CopyQ with
+`Start-IsolatedCopyQServer`: its windows and messages stay on a separate, invisible
+Windows desktop, and it does not collect what you copy meanwhile.
 
 Run each step only after the preceding step succeeds:
 

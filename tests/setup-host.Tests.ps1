@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '..\modules\CopyQ.Setup.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..\modules\CopyQ.Isolated.psm1') -Force
 
 Describe 'Setup profiles and package boundary' {
     It 'prepares translation using an existing encrypted credential without changing its bytes' {
@@ -29,6 +30,34 @@ Describe 'Setup profiles and package boundary' {
         $profile['key'] = 'synthetic-not-a-real-key'
         { Save-CopyQSetupProfile -Profile $profile -Path $path } | Should Throw 'PROFILE_UNKNOWN_FIELD'
     }
+    It 'accepts the shortcut names CopyQ stores and names the one it refuses' {
+        $path=Join-Path $TestDrive 'shortcuts.json'
+        $profile=New-CopyQSetupProfile -Commands @('canonical.smart-title')
+        $stored=@('del','ins','esc','pgup','pgdown','return','backspace','print','ctrl+/','ctrl+;','ctrl+,','ctrl++','num+1','ctrl+num+enter','shift+backtab','Ctrl+Shift+T','Meta+F13')
+        $profile.shortcuts['canonical.smart-title']=@{local=$stored;global=@()}
+        Save-CopyQSetupProfile $profile $path
+        (Read-CopyQSetupProfile $path).shortcuts['canonical.smart-title'].local -join ' ' | Should Be ($stored -join ' ')
+        foreach($bad in @('Ctrl+Fooo','Ctrl+','F36','')){
+            $profile.shortcuts['canonical.smart-title']=@{local=@($bad);global=@()}
+            Save-CopyQSetupProfile $profile $path
+            {Read-CopyQSetupProfile $path} | Should Throw "PROFILE_SHORTCUT_INVALID: $bad"
+        }
+    }
+    It 'finds a per-user CopyQ installation and says when there is none' {
+        $saved=@($env:PATH,$env:ProgramFiles,$env:LOCALAPPDATA)
+        try{
+            $env:PATH='';$env:ProgramFiles=Join-Path $TestDrive 'pf';$env:LOCALAPPDATA=Join-Path $TestDrive 'local'
+            $root=Split-Path -Parent $PSScriptRoot
+            {New-CopyQSetupContext -Root $root} | Should Throw 'COPYQ_NOT_INSTALLED'
+            $exe=Join-Path $env:LOCALAPPDATA 'Programs\CopyQ\copyq.exe'
+            [void](New-Item -ItemType File -Force $exe)
+            (New-CopyQSetupContext -Root $root).Executable | Should Be ([IO.Path]::GetFullPath($exe))
+        }finally{$env:PATH,$env:ProgramFiles,$env:LOCALAPPDATA=$saved}
+    }
+    It 'reports a CopyQ that is not running by its exit code, not by the broken input pipe' {
+        $context=New-CopyQSetupContext -Root (Split-Path -Parent $PSScriptRoot) -Session ('cqst-'+[guid]::NewGuid().ToString('N').Substring(0,8)) -StateRoot (Join-Path $TestDrive 'state')
+        {Get-CopyQSetupSnapshot $context} | Should Throw 'COPYQ_REQUEST_FAILED'
+    }
     It 'rejects traversal and rooted package filenames' {
         { Resolve-CopyQPackagePath -Root $TestDrive -Relative '../escape.ini' } | Should Throw 'PACKAGE_PATH_INVALID'
         { Resolve-CopyQPackagePath -Root $TestDrive -Relative 'C:/escape.ini' } | Should Throw 'PACKAGE_PATH_INVALID'
@@ -48,7 +77,7 @@ Describe 'Setup native installation and command-only recovery' {
         $script:oldSettings = $env:COPYQ_SETTINGS_PATH; $script:oldItems = $env:COPYQ_ITEM_DATA_PATH
         $env:COPYQ_SETTINGS_PATH = Join-Path $TestDrive 'settings'; $env:COPYQ_ITEM_DATA_PATH = Join-Path $TestDrive 'items'
         $script:setupContext = New-CopyQSetupContext -Root $setupRoot -Session $setupSession -StateRoot (Join-Path $TestDrive 'state')
-        $script:setupServer = Start-Process $setupContext.Executable -ArgumentList @('-s',$setupSession) -WindowStyle Hidden -PassThru
+        $script:setupServer = Start-IsolatedCopyQServer -Executable $setupContext.Executable -Session $setupSession
         for ($attempt=0; $attempt -lt 40; $attempt++) {
             Start-Sleep -Milliseconds 100
             try { Invoke-CopyQSetupProcess $setupContext @('tab') | Out-Null; break } catch { if ($attempt -eq 39) { throw } }
@@ -178,6 +207,51 @@ var cs=commands();
         Invoke-CopyQSetupProcess $setupContext @('eval','var c=commands().filter(function(x){return x.name==="CR fixture";})[0];c.re.test("CaseSensitive") && !c.re.test("casesensitive")') | Should Be 'true'
         (Restore-CopyQSetupCommands $setupContext $installed.receipt).result | Should Be 'restored'
     }
+    It 'keeps commands whose script starts with an empty line exactly, through install and restore' {
+        $original=Get-CopyQSetupSnapshot $setupContext
+        $read="JSON.stringify(commands().filter(function(c){return /^Blank/.test(c.name);}))"
+        try{
+            $fixture='var c=commands();["\ncopyq: 1","\n\ncopyq:\n    if (1) {\n\n        2\n    }\n","\n    copyq: 3","\n"].forEach(function(x,i){c.push({name:"Blank "+i,cmd:x,matchCmd:x,shortcuts:["ctrl+,"],re:/^K$/});});setCommands(c);'
+            $before=Invoke-CopyQSetupProcess $setupContext @('eval','-') ($fixture+$read)
+            $baseline=Get-CopyQSetupSnapshot $setupContext
+            $profile=New-CopyQSetupProfile -Commands @('canonical.copy-json')
+            $installed=Install-CopyQSetupSelection $setupContext (Get-CopyQSetupPreview $setupContext $profile)
+            $installed.result | Should Be 'installed'
+            ((Invoke-CopyQSetupProcess $setupContext @('eval',$read)) -ceq $before) | Should Be $true
+            (Restore-CopyQSetupCommands $setupContext $installed.receipt).result | Should Be 'restored'
+            ((Invoke-CopyQSetupProcess $setupContext @('eval',$read)) -ceq $before) | Should Be $true
+            ((Get-CopyQSetupSnapshot $setupContext).native -ceq $baseline.native) | Should Be $true
+        }finally{
+            $encoded=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($original.native))
+            Invoke-CopyQSetupProcess $setupContext @('eval',"setCommands(importCommands(str(fromBase64('$encoded'))))") | Out-Null
+        }
+    }
+    It 'refuses before changing anything when the commands cannot be reloaded exactly' {
+        $before=Get-CopyQSetupSnapshot $setupContext
+        {Invoke-CopyQSetupBridge $setupContext @{action='apply';expected=$before.native;candidate=$before.native+"`nUnknownField=lost"}} | Should Throw 'COMMAND_ROUNDTRIP_UNSTABLE'
+        ((Get-CopyQSetupSnapshot $setupContext).native -ceq $before.native) | Should Be $true
+    }
+    It 'updates a command that is switched off without switching it on, and names a shortcut conflict' {
+        $original=Get-CopyQSetupSnapshot $setupContext
+        try{
+            $ini=($setupContext.Package.Catalog | Where-Object id -eq 'canonical.ocr').ini
+            $encoded=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($ini))
+            Invoke-CopyQSetupProcess $setupContext @('eval',"var n=importCommands(str(fromBase64('$encoded')))[0];n.cmd='copyq: old';n.enable=false;n.isGlobalShortcut=false;n.shortcuts=['ctrl+k'];setCommands(commands().concat([n]))") | Out-Null
+            Mock Get-CopyQSetupDependencyStatus -ModuleName CopyQ.Setup {return [pscustomobject]@{ready=$true;missingDependencies=@()}}
+            $profile=Export-CopyQSetupProfile $setupContext
+            $profile.commands=@('canonical.ocr');$profile.shortcuts=@{'canonical.ocr'=$profile.shortcuts['canonical.ocr']}
+            $preview=Get-CopyQSetupPreview $setupContext $profile
+            (Install-CopyQSetupSelection $setupContext $preview).result | Should Be 'installed'
+            Invoke-CopyQSetupProcess $setupContext @('eval',"var o=commands().filter(function(c){return c.internalId==='canonical.ocr';})[0];[o.enable,o.isGlobalShortcut,o.cmd==='copyq: old',o.shortcuts.join(),o.globalShortcuts.join()].join('|')") | Should Be 'false|false|false|ctrl+k|meta+ctrl+t'
+            $preview.keptDisabled | Should Be @('canonical.ocr')
+            $preview.keptGlobalOff | Should Be @('canonical.ocr')
+            Invoke-CopyQSetupProcess $setupContext @('eval',"setCommands(commands().concat([{name:'Mine',cmd:'copyq: 1',shortcuts:['ctrl+z']}]))") | Out-Null
+            {Get-CopyQSetupPreview $setupContext (New-CopyQSetupProfile -Commands @('canonical.undo-delete'))} | Should Throw 'SHORTCUT_CONFLICT: ctrl+z is used by "Mine" and "Undo Delete"'
+        }finally{
+            $encoded=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($original.native))
+            Invoke-CopyQSetupProcess $setupContext @('eval',"setCommands(importCommands(str(fromBase64('$encoded'))))") | Out-Null
+        }
+    }
     It 'rejects preview drift and refuses rollback over later command edits' {
         $profile = New-CopyQSetupProfile -Commands @('canonical.smart-title')
         $preview = Get-CopyQSetupPreview $setupContext $profile
@@ -198,7 +272,7 @@ var cs=commands();
             if ($script:setupReadbackCalls -eq 2) {$snapshot.native+='injected acceptance failure'}
             return $snapshot
         }
-        {Install-CopyQSetupSelection $setupContext $preview} | Should Throw 'INSTALLED_COMMAND_MISMATCH'
+        {Install-CopyQSetupSelection $setupContext $preview} | Should Throw 'INSTALLED_COMMAND_MISMATCH; rollback: restored; recovery receipt: '
         $new=@(Get-ChildItem $setupContext.StateRoot -Directory | Where-Object {$_.FullName -notin $prior})
         $new.Count | Should Be 1
         $receipt=Get-Content (Join-Path $new[0].FullName 'receipt.json') -Raw | ConvertFrom-Json

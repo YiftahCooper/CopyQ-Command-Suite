@@ -7,4 +7,4 @@ FrequencyStore.prototype.dismiss = function (key) { var result = core.dismissFre
 FrequencyStore.prototype.restore = function (key, savedCount) { var result = core.restoreFrequency(this.state, key, savedCount); return { store: this.next(result.state), count: result.count }; };
 FrequencyStore.prototype.prune = function () { var keys = Object.keys(this.state.counters); var self = this; keys.sort(function (a, b) { return self.state.counters[a].lastUsed - self.state.counters[b].lastUsed; }); while (keys.length > this.maxEntries) delete this.state.counters[keys.shift()]; };
 FrequencyStore.prototype.snapshot = function () { return { version: 3, counters: this.state.counters, clock: this.state.clock }; };
-module.exports = { FrequencyStore: FrequencyStore, hashesFor: core.hashesFor, v2HashesFor: core.v2HashesFor, legacyKiloHash: core.legacyKiloHash, sortFrequent: core.sortFrequent };
+module.exports = { FrequencyStore: FrequencyStore, hashesFor: core.hashesFor, v2HashesFor: core.v2HashesFor, legacyKiloHash: core.legacyKiloHash };

@@ -14,7 +14,7 @@ Rendering, OCR, translation and Moonlander remain separate commands.
 
 - Download: [commands/individual/canonical-dispatcher.ini](../../commands/individual/canonical-dispatcher.ini)
 - Activation: first automatic command, with an empty Format filter, on clipboard changes.
-- Behaviour: checks secrets and concealment metadata before image/owner/hidden passthrough. Routes text of at least 5,000 characters to `BIG`, standalone HTTP(S)/FTP(S)/file URLs and bare hostnames with common domain endings to `&URLs`, strong technical blocks to `Artifacts`, and detected source code to `Code`. Bare hostnames can be copied one per line as a single item. Every eligible text copy is counted independently of that primary destination. URL storage requires neither a network request nor HTML.
+- Behaviour: checks secrets and concealment metadata before image/owner/hidden passthrough. Routes text of at least 5,000 characters to `BIG`, HTTP(S)/FTP(S)/file URLs and bare hostnames with common domain endings to `&URLs`, strong technical blocks to `Artifacts`, and detected source code to `Code`. Links and hostnames can be copied one per line as a single item. Every eligible text copy is counted independently of that primary destination. URL storage requires neither a network request nor HTML.
 - Strength: replaces several order-sensitive automatic commands with one deterministic precedence chain and never logs clipboard content. A sixth copy creates a trimmed, text-only secondary entry in `Frequent` while the original stays in its normal tab.
 - Limitation: secret detection is deliberately conservative for standalone values and can suppress opaque identifiers. Embedded detection uses recognizable token formats and explicit credential fields, keeping unquoted values that are source code (see [detection limits](../../README.md#detection-limits-and-false-positives)), not arbitrary mixed-case words or document hashes; unfamiliar or encoded credentials can be missed. Existing stored secrets are not retroactively removed. Earlier automatic commands can bypass the guard, so the dispatcher must be first. Disable the legacy `&web` copy command; optional title/icon enrichment must run later and match only standalone HTTP(S) URLs.
 - Privacy: whole secrets/concealment metadata are excluded (`SECRET_IGNORED`). Recognized credentials within documents are replaced with `[REDACTED]` in the stored item (`SECRET_REDACTED`). All original alternate formats are dropped for that item, and it is not frequency-counted. Ordinary paste still uses the current Windows clipboard original; selecting from history pastes only the sanitized version. Undo cannot recover removed credentials. Ordinary URL IDs stay intact; explicit credential parameters, embedded URL passwords and private Google Calendar feed tokens are redacted. This does not control other clipboard managers or Windows clipboard history. Frequency state contains at most 4,096 hashes, counts, and recency values rather than copied text.
@@ -32,13 +32,17 @@ credentials, concealment and internal/image metadata cannot be overridden.
 The transport uses CopyQ's bundled SnoreToast, not an additional installation.
 See [one-time save, expiry and privacy details](../../README.md#save-an-ignored-item-or-redacted-original-once).
 
-`Artifacts` requires a strong signal: a JSON object/array with at least two entries, a structured multiline PowerShell or shell command, a command transcript, multiple timestamped or level-prefixed log lines, a stack trace/backtrace, a unified diff, or a configuration block with at least three entries. A standalone path, `git status`, a one-line PowerShell command, a short identifier, an ordinary URL, normal prose, and normal Markdown prose stay outside `Artifacts`. Bare `#` headings and `>` quotations do not count as shell prompts; transcripts need an unambiguous prompt such as `$`, `PS C:\work>`, or `user@host:~#`.
+`Artifacts` requires a strong signal: a JSON object/array with at least two entries, a structured multiline PowerShell or shell command, a command transcript, multiple timestamped or level-prefixed log lines, a stack trace/backtrace, a unified diff, or a configuration block with at least three entries that is not source code. A standalone path, `git status`, a one-line PowerShell command, a short identifier, an ordinary URL, normal prose, and normal Markdown prose stay outside `Artifacts`. Bare `#` headings and `>` quotations do not count as shell prompts; transcripts need an unambiguous prompt such as `$` followed by a space and a command, `PS C:\work>`, or `user@host:~#`.
 
 Standalone guessing is limited to 10–150 characters with no whitespace and at least two of lowercase letters, uppercase letters and digits, with existing URL/path/version exceptions. A single uppercase initial followed entirely by lowercase letters (for example, `Collegiate`) does not trigger that guess. This is a shape exemption, not proof that the text is a word or is safe. Bare 32–128-character hexadecimal values and bare UUID-shaped values remain excluded, including harmless identifiers with that shape. Unlabeled UUIDs in documents and ordinary URLs remain intact. JSON objects and arrays bypass only the generic whole-item guess, not embedded credential detection or password-manager concealment metadata. Whitespace-free calls such as `getUser("main")`, single markup elements and numeric settings such as `max_tokens=4096` also bypass the guess unless they contain random-looking text or a credential-like setting name. Recognized credentials longer than 150 characters remain protected. These rules process new clipboard events, not historical entries.
 
 Image-bearing copies bypass only standalone password guessing for their companion text. This covers image MIME types, Qt image data, and native Windows PNG/bitmap formats such as those supplied by WhatsApp. Image bytes and other formats pass to the existing image handler, with no frequency counting, secret warning, or text-only save action for an opaque label. Explicit credentials, embedded credential redaction, and password-manager concealment still take precedence; a plain-text copy of the same label remains subject to normal secret checks. This shared rule applies to both protection variants and does not scan text inside image pixels.
 
 For browser images whose automatic capture contains only the temporary `blob:` address, both variants recover a readable PNG from the current clipboard only when the captured text matches the current text and URI. Captured HTML/URI formats are not required; a captured URI, if present, must also match. Current `image/*` formats and Qt/native image formats are accepted, so the original image need not be a PNG; recovery relies on CopyQ's supported image conversion rather than adding decoders. The system clipboard is not changed, and no URL is fetched. The existing image handler then receives an actual `image/png` format. Recovery refuses changed, concealed, internal, or ordinary text clipboards. If a matching image is unreadable, it is excluded with `IMAGE_CAPTURE_FAILED`, not a misleading secret warning or unusable save action. Non-image attachments are unchanged.
+
+`Code` requires a script's `#!` line, or more lines that look like code than lines that look like sentences or settings. A keyword at the start of a sentence, as in `let me know`, is not code. One to three plain words count for neither side, apart from imports and named types.
+
+When a copy arrives without plain text, both variants take the text from the current clipboard if its HTML is still the same, and otherwise from the captured HTML and link, before any check. The item gains that text and otherwise stays as it was; an image gains none unless its text holds a secret. If the check fails for any reason, the copy is excluded with `SECRET_CHECK_FAILED`.
 
 ### Secret Protection (Standalone) — optional alternative
 
@@ -51,7 +55,7 @@ of the router. It leaves tab organisation and frequency features to other tools.
 - Behaviour: the same standalone-secret exclusion, permanent history redaction and confirmed one-time save action described above. Immediate system-clipboard paste remains unchanged. Automatic processing does not choose a destination tab, access frequency settings or create Frequent entries; later user-installed handlers retain responsibility for routing. The explicit save action writes only to the configured main history tab.
 - Strength: install secret protection without adopting the suite's tab organisation or frequency feature. Its export embeds only secret-related helpers.
 - Limitation: the same detection and alternate-format limitations apply. An enabled duplicate handler or coexistence with the router fails closed with `SECRET_HANDLER_CONFLICT`; remove the extra command to resume storing copies.
-- Privacy: content-free `SECRET_IGNORED`, `SECRET_REDACTED` and `SECRET_REDACTION_FAILED` notifications. No copied content is logged.
+- Privacy: content-free `SECRET_IGNORED`, `SECRET_REDACTED`, `SECRET_REDACTION_FAILED` and `SECRET_CHECK_FAILED` notifications. No copied content is logged.
 - Dependencies: CopyQ 16.
 
 ### Move to Trash (Undoable)
@@ -59,8 +63,8 @@ of the router. It leaves tab organisation and frequency features to other tools.
 - Download: [commands/individual/move-to-trash-undoable.ini](../../commands/individual/move-to-trash-undoable.ini)
 - Activation: persistent CopyQ script loaded at startup; it has no menu action or shortcut. Install it with Undo Delete and restart CopyQ after importing.
 - Behaviour: chains any existing removal handler and copies each removable item, with all MIME formats, into `(trash)` before CopyQ removes it. One removal event is one undo batch. Items at least 30 days old are pruned at startup and before a new deletion.
-- Strength: covers deletion batches and CopyQ-generated removals such as history-limit eviction without a timer or background process.
-- Limitation: because all real removals are observed, `Ctrl+Z` restores the latest removal batch, which may not have originated from the Delete key. Your configured tab item limit also bounds `(trash)` (110 in the author's setup); importing these commands does not change that preference. Cleanup is lazy, so expired entries can remain until startup or the next deletion.
+- Strength: covers whole deletion batches without a timer or background process. If the items cannot be kept, for example because there are more than the trash holds, nothing is deleted and a notification says so.
+- Limitation: CopyQ does not report the items it drops when a full tab receives a new one, so those never reach `(trash)`. `Ctrl+Z` restores the latest removal batch, which may come from another command rather than the Delete key. Your configured tab item limit also bounds `(trash)` (110 in the author's setup); importing these commands does not change that preference. Cleanup is lazy, so expired entries can remain until startup or the next deletion.
 - Privacy: deleted content remains stored locally in `(trash)`. Delete it again from `(trash)` for immediate permanent removal.
 - Dependencies: CopyQ 16.
 
@@ -69,7 +73,7 @@ of the router. It leaves tab organisation and frequency features to other tools.
 - Download: [commands/individual/undo-delete.ini](../../commands/individual/undo-delete.ini)
 - Activation: `Ctrl+Z` while the CopyQ item window is focused, or the item context menu.
 - Behaviour: restores the newest trash batch to its source tab and approximate row, preserving MIME formats. Missing source tabs fall back to `&Clipboard`; `NOTHING_TO_UNDO` is shown when no batch exists.
-- Strength: deleting from `Frequent` resets qualification, while undo restores its saved count plus copies made after deletion and merges any requalified entry instead of duplicating it.
+- Strength: deleting from `Frequent` resets qualification, while undo restores its saved count plus copies made after deletion and merges any requalified entry instead of duplicating it. If the tab is full, the items that no longer fit go to the end of `(trash)` as one batch, with a notification, instead of being lost.
 - Limitation: requires Move to Trash (Undoable) to have recorded the deletion; it is a local CopyQ shortcut, not a system-wide undo. Deleting the trash copy or allowing it to expire permanently discards its saved Frequent count.
 - Privacy: restoration and notifications do not log item content, hashes, or restored text.
 - Dependencies: CopyQ 16.
@@ -78,7 +82,7 @@ of the router. It leaves tab organisation and frequency features to other tools.
 
 - Download: [commands/individual/remove-background-and-text-colors.ini](../../commands/individual/remove-background-and-text-colors.ini)
 - Activation: automatic for HTML clipboard data; also available in the menu.
-- Behaviour: neutralizes inline `color:` declarations while preserving the underlying HTML and plain text.
+- Behaviour: removes `color` and `bgcolor` attributes and inline `color` and `background` declarations inside HTML tags. Text between tags and all other declarations stay as they were.
 - Strength: makes copied rich text follow the destination's colours.
 - Limitation: intentionally narrow; it is not a complete HTML or CSS sanitizer.
 - Privacy: local only.
@@ -90,8 +94,8 @@ of the router. It leaves tab organisation and frequency features to other tools.
 
 - Download: [commands/individual/render-markdown.ini](../../commands/individual/render-markdown.ini)
 - Activation: automatic when strong Markdown structure is detected; also available in the menu.
-- Behaviour: runs `marked` and adds rendered HTML while preserving the original plain text.
-- Strength: headings, fenced code, links, quotations, tables, and multi-item lists render automatically without converting ordinary prose.
+- Behaviour: runs `marked` and adds rendered HTML while preserving the original plain text. An automatic run leaves a copy's own formatting alone, unless it is only an editor's coloured source.
+- Strength: headings, fenced code, links, quotations, tables, and multi-item lists render automatically without converting ordinary prose, scripts or settings files with `#` comments.
 - Limitation: requires `marked`; failure reports `MARKDOWN_FAILED` and leaves the item unchanged.
 - Privacy: local only.
 - Dependencies: CopyQ 16 and marked.
@@ -154,9 +158,9 @@ of the router. It leaves tab organisation and frequency features to other tools.
 
 - Download: [commands/individual/search-all-tabs.ini](../../commands/individual/search-all-tabs.ini)
 - Activation: context menu.
-- Behaviour: validates a regular expression, searches all tabs, and copies matches into a fresh `Search` tab.
+- Behaviour: validates a regular expression, searches all tabs except `(trash)`, and copies matches into a fresh `Search` tab, in tab order.
 - Strength: searches across the whole CopyQ collection while rejecting invalid patterns with `REGEX_INVALID`.
-- Limitation: replaces the previous `Search` tab and can be slow on exceptionally large histories.
+- Limitation: replaces the previous `Search` tab, holds at most CopyQ's item limit (a notification gives the total) and can be slow on exceptionally large histories.
 - Privacy: local only.
 - Dependencies: CopyQ 16.
 
@@ -165,7 +169,7 @@ of the router. It leaves tab organisation and frequency features to other tools.
 - Download: [commands/individual/copy-and-search-on-web.ini](../../commands/individual/copy-and-search-on-web.ini)
 - Activation: context menu against selected application text.
 - Behaviour: copies the selection, asks whether to use DuckDuckGo or GitHub, and opens the encoded query.
-- Strength: offers explicit search-engine choice without occupying a global shortcut.
+- Strength: offers explicit search-engine choice without occupying a global shortcut. With nothing selected it reports `NOTHING_SELECTED` and restores the clipboard's text, HTML and image.
 - Limitation: sends the query to the selected website.
 - Privacy: network request to the selected search provider.
 - Dependencies: CopyQ 16.
@@ -177,7 +181,7 @@ of the router. It leaves tab organisation and frequency features to other tools.
 - Download: [commands/individual/to-title-case.ini](../../commands/individual/to-title-case.ini)
 - Activation: context menu against selected application text.
 - Behaviour: applies predictable English title rules, including small words and the `ID`/`TV` forms, then pastes the result.
-- Strength: deterministic and faster than manually correcting capitalization.
+- Strength: deterministic and faster than manually correcting capitalization. With nothing selected it reports `NOTHING_SELECTED` and restores the clipboard's text, HTML and image.
 - Limitation: English-specific rules; no global shortcut is assigned.
 - Privacy: local only.
 - Dependencies: CopyQ 16.
@@ -187,7 +191,7 @@ of the router. It leaves tab organisation and frequency features to other tools.
 - Download: [commands/individual/toggle-upper-lower-case.ini](../../commands/individual/toggle-upper-lower-case.ini)
 - Activation: context menu against selected application text.
 - Behaviour: uppercase text becomes lowercase; all other text becomes uppercase.
-- Strength: simple two-state transformation without claiming Moonlander shortcuts.
+- Strength: simple two-state transformation without claiming Moonlander shortcuts. With nothing selected it reports `NOTHING_SELECTED` and restores the clipboard's text, HTML and image.
 - Limitation: does not provide sentence/title case.
 - Privacy: local only.
 - Dependencies: CopyQ 16.

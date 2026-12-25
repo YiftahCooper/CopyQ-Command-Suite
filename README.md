@@ -113,12 +113,12 @@ OCR, rendering, translation, and undo are separate commands you can add as neede
 | Copied content | Saved in |
 |---|---|
 | Text of 5,000 characters or more | `BIG` |
-| A standalone web, FTP, or file URL, or bare hostnames with common endings such as `.com` and `.org` | `&URLs` |
+| Web, FTP, or file URLs, or bare hostnames with common endings such as `.com` and `.org`, with nothing else in the copy | `&URLs` |
 | Structured JSON, logs, stack traces, command transcripts, multiline operational commands, diffs, or configuration blocks | `Artifacts` |
-| Recognized source code | `Code` |
+| Source code, from a single line such as `token = getTokenFromStore()` to a whole file | `Code` |
 | Ordinary text, Markdown prose, a single path, or a short command such as `git status` | Your normal clipboard tab |
 
-These categories use recognizable patterns, so classification can occasionally be imperfect. For example, a JSON object needs at least two properties to qualify as an artifact. Markdown headings and quotations alone do not make a document an artifact. URLs are saved without visiting the address. Images retain their existing handling; this suite does not include a separate image-tab organizer.
+These categories use recognizable patterns, so classification can occasionally be imperfect. Text counts as code when more of its lines look like code than like sentences or settings. For example, a JSON object needs at least two properties to qualify as an artifact. Markdown headings and quotations alone do not make a document an artifact. URLs are saved without visiting the address. Images retain their existing handling; this suite does not include a separate image-tab organizer.
 
 Image copies, including WhatsApp's PNG/bitmap clipboard formats, keep their image data even if an accompanying label looks like a random password. Password guessing applies to text copies. Explicit credentials and password-manager instructions to hide clipboard data are still checked.
 
@@ -140,13 +140,15 @@ Deleting an entry from Frequent dismisses it: it needs six fresh copies to retur
 
 **[Undo Delete](commands/individual/undo-delete.ini)** — press **Ctrl+Z inside CopyQ**, or use its item menu, to restore the latest removal batch to its original tab and position. It restores a deleted Frequent entry's saved count too. Install both undo commands together.
 
-Trash is cleaned at startup and before another deletion: entries at least **30 days old** are permanently removed. Your CopyQ tab item limit can remove them sooner. Undo covers automatic history-limit removals too, so the latest batch may be an automatic removal. To permanently delete something immediately, delete it again from `(trash)`.
+Trash is cleaned at startup and before another deletion: entries at least **30 days old** are permanently removed. Your CopyQ tab item limit can remove them sooner. To permanently delete something immediately, delete it again from `(trash)`.
+
+Only deletions go to the trash. When a full tab makes room for a new copy, CopyQ drops the oldest item without telling the commands, so Undo cannot bring that one back. Undo itself never loses an item this way: if the tab is full, the items that no longer fit go to the end of the trash, and a notification says how many.
 
 ### Make copied text easier to read
 
-**[Remove Background and Text Colors](commands/individual/remove-background-and-text-colors.ini)** — automatic for copied HTML, and also available in the menu. Removes inline color styling so copied rich text can use the destination's colors. It keeps text and HTML structure; it is not a general HTML security filter.
+**[Remove Background and Text Colors](commands/individual/remove-background-and-text-colors.ini)** — automatic for copied HTML, and also available in the menu. Removes inline color styling so copied rich text can use the destination's colors. It changes only the formatting, never the text, even if that text contains HTML code; it is not a general HTML security filter.
 
-**[Render Markdown](commands/individual/render-markdown.ini)** — automatically displays recognizable Markdown as formatted text: headings, lists, links, tables, quotations, and fenced code. You can also run it manually from the item menu. The original plain text remains available. Requires **marked**.
+**[Render Markdown](commands/individual/render-markdown.ini)** — automatically displays recognizable Markdown as formatted text: headings, lists, links, tables, quotations, and fenced code. Text copied with its own formatting, such as from a web page, keeps that formatting. You can also run it manually from the item menu. The original plain text remains available. Requires **marked**.
 
 **[Highlight Code](commands/individual/highlight-code.ini)** — select a text item and run it from the item menu to add colored syntax highlighting, a monospace font, and wrapping for long lines. It recognizes common Python declarations and otherwise guesses the language, so ambiguous snippets may get the wrong colors. Requires **Python 3 and Pygments**.
 
@@ -168,7 +170,7 @@ Requires **PowerShell 7 and a configured, active Azure Translator account**. Azu
 
 **[Paste Items from JSON](commands/individual/paste-items-from-json.ini)** — rebuilds CopyQ items from JSON produced by **Copy Items as JSON**. It checks the format before importing. It is for this collection's item-export format, not arbitrary JSON from a website.
 
-**[Search All Tabs](commands/individual/search-all-tabs.ini)** — asks for a search pattern and gathers matching items from all tabs into `Search`. Enter a plain word or a regular expression for a more precise match. It replaces the previous Search results each time; the source items remain in their original tabs.
+**[Search All Tabs](commands/individual/search-all-tabs.ini)** — asks for a search pattern and gathers matching items from all tabs except the trash into `Search`. Enter a plain word or a regular expression for a more precise match. It replaces the previous Search results each time; the source items remain in their original tabs. If there are more matches than a tab can hold, a notification says how many are shown.
 
 **[Show Frequent](commands/individual/show-frequent.ini)** — opens the Frequent menu. Use the menu command or **Win+Shift+F**. Clipboard Router must be installed to populate the list automatically.
 
@@ -199,6 +201,9 @@ Both protection options check new copies before saving them to CopyQ history.
 - **A detected secret on its own:** it is left out of history, with a `SECRET_IGNORED` notification.
 - **Text containing a recognized secret:** the text is saved with that part replaced by `[REDACTED]`, with a `SECRET_REDACTED` notification.
 - **Text with nothing detected:** it is saved normally, without a secret notification.
+- **A copy that cannot be checked:** if the check itself fails, the copy is left out of history, with a `SECRET_CHECK_FAILED` notification.
+
+Sometimes CopyQ receives only the formatted version of a copy, because another program was using the clipboard at that moment. The text is then taken from the clipboard or from the formatted version, and checked like any other.
 
 For example, a block containing `"api_key":"..."` can be saved with the key redacted while an ordinary `"fixtureId":"..."` value stays intact. Source code such as `const token = getToken();` or `password: string;` names a credential without containing one, so it is saved as copied. Password-manager instructions to hide a copied value are also respected.
 

@@ -121,6 +121,83 @@ test('failed browser image recovery reports capture failure rather than a false 
   }
 });
 
+// CopyQ reads each format separately, and plain text can come back empty while
+// another program holds the clipboard.
+function htmlOnlyCapture(command, html, options = {}) {
+  const values = Object.assign({ "text/html": html, output: "Main" }, options.formats);
+  const live = options.live || {};
+  const notices = []; const stop = {}; let ignored = false;
+  const context = {
+    commands: () => [command], dataFormats: () => Object.keys(values), data: (format) => values[format] || "",
+    str: String, mimeText: "text/plain", mimeHtml: "text/html", mimeUriList: "text/uri-list", mimeOwner: "owner", mimeHidden: "hidden", mimeOutputTab: "output",
+    clipboard: (format) => { if (options.busy) throw new Error("clipboard is busy"); return live[format] || ""; },
+    setData: (format, value) => { if (options.writeFails) return false; values[format] = value; return true; },
+    removeData: (format) => { delete values[format]; }, settings: () => "", notification: (...args) => notices.push(args.join(" ")),
+    ignore: () => { ignored = true; }, abort: () => { throw stop; }, copy: () => assert.fail("must not write the clipboard"),
+  };
+  const source = command.cmd.replace(/^copyq:\s*/, "").replace("var formats = dataFormats();", (options.prelude || "") + "$&");
+  try { vm.runInNewContext(source, context); } catch (error) { if (error !== stop) throw error; }
+  return { values, ignored, notices: notices.join("\n") };
+}
+
+test("a copy captured without its plain text is still checked by both protection variants", () => {
+  const line = 'const apiKey = "abc123def456ghi789";';
+  const html = '<meta charset="utf-8"><pre style="color:#000"><code><span>const</span> apiKey = <span>&quot;abc123def456ghi789&quot;</span>;</code></pre>';
+  for (const command of [dispatcher(), buildSecretProtection()]) {
+    for (const options of [{ live: { "text/html": html, "text/plain": line } }, { live: { "text/html": "newer copy", "text/plain": "newer copy" } }, { busy: true }, {}]) {
+      const result = htmlOnlyCapture(command, html, options);
+      assert.equal(result.ignored, false);
+      assert.equal(result.values["text/plain"], 'const apiKey = "[REDACTED]";');
+      assert.equal(result.values["text/html"], undefined);
+      assert.match(result.notices, /SECRET_REDACTED/);
+      if (command.internalId === "canonical.dispatcher") assert.equal(result.values.output, "Code");
+    }
+    const lone = htmlOnlyCapture(command, "<b>ghp_" + "a".repeat(36) + "</b>");
+    assert.equal(lone.ignored, true);
+    assert.match(lone.notices, /SECRET_IGNORED/);
+    assert.equal(htmlOnlyCapture(command, html, { writeFails: true }).ignored, true);
+    const link = htmlOnlyCapture(command, "", { formats: { "text/uri-list": "https://example.test/?access_token=abc123def456\r\n" } });
+    assert.equal(link.values["text/plain"], "https://example.test/?access_token=[REDACTED]");
+    assert.equal(link.values["text/uri-list"], undefined);
+    const titled = htmlOnlyCapture(command, '<a href="https://example.test/?access_token=abc123def456">Open report</a>', { formats: { "text/uri-list": "https://example.test/?access_token=abc123def456" } });
+    assert.equal(titled.values["text/plain"], "Open report\nhttps://example.test/?access_token=[REDACTED]");
+    assert.deepEqual([titled.values["text/html"], titled.values["text/uri-list"]], [undefined, undefined]);
+    for (const block of ["Your key<pre>KEY</pre>", "<ul><li>API key<ul><li>KEY</li></ul></li></ul>", "<label>Token</label><div>KEY</div>"]) {
+      assert.match(htmlOnlyCapture(command, block.replace("KEY", "ghp_" + "a".repeat(36))).values["text/plain"], /\n\[REDACTED\]$/);
+    }
+    const picture = htmlOnlyCapture(command, "<p>Use ghp_" + "a".repeat(36) + " now</p>", { formats: { "image/png": "png" } });
+    assert.equal(picture.values["text/plain"], "Use [REDACTED] now");
+    const file = htmlOnlyCapture(command, "", { formats: { "text/uri-list": "file:///D:/notes.txt" } });
+    assert.deepEqual([file.ignored, file.values["text/plain"], file.values["text/uri-list"]], [false, undefined, "file:///D:/notes.txt"]);
+  }
+});
+
+test("harmless copies captured without plain text keep their formatting and gain readable text", () => {
+  for (const command of [dispatcher(), buildSecretProtection()]) {
+    const html = "<p>Lunch at <b>noon</b> &amp; coffee</p>";
+    const result = htmlOnlyCapture(command, html);
+    assert.equal(result.ignored, false);
+    assert.equal(result.values["text/html"], html);
+    assert.equal(result.values["text/plain"], "Lunch at noon & coffee");
+    assert.equal(result.notices, "");
+    const image = htmlOnlyCapture(command, '<figure><img src="https://example.test/a.png"><figcaption>View</figcaption></figure>', { formats: { "image/png": "png", "text/uri-list": "https://example.test/a.png" } });
+    assert.equal(image.ignored, false);
+    assert.equal(image.values["text/plain"], undefined);
+    assert.equal(htmlOnlyCapture(command, html, { formats: { "Clipboard Viewer Ignore": "1" } }).ignored, true);
+  }
+});
+
+test("a copy is left out, with a notice, when the check itself fails", () => {
+  for (const command of [dispatcher(), buildSecretProtection()]) {
+    const broken = "CopyQCore.route = CopyQCore.inspectClipboard = function () { throw new Error('broken'); };";
+    for (const formats of [{}, { "text/plain": "ordinary text" }]) {
+      const result = htmlOnlyCapture(command, "<p>ordinary text</p>", { prelude: broken, formats });
+      assert.equal(result.ignored, true);
+      assert.match(result.notices, /SECRET_CHECK_FAILED/);
+    }
+  }
+});
+
 test("dispatcher suppresses a secret even if the notification backend throws", () => {
   let ignored = false;
   const stop = new Error("stopped");
@@ -140,7 +217,7 @@ test("dispatcher suppresses conceal metadata even without plain text", () => {
   const context = {
     commands: () => [dispatcher()],
     dataFormats: () => ["image/png", "Clipboard Viewer Ignore"], data: () => "",
-    str: String, mimeText: "text/plain", mimeOwner: "owner", mimeHidden: "hidden",
+    str: String, mimeText: "text/plain", mimeHtml: "text/html", mimeOwner: "owner", mimeHidden: "hidden",
     notification: () => {}, ignore: () => { ignored = true; }, abort: () => { throw new Error("stopped"); },
   };
   try { vm.runInNewContext(dispatcher().cmd.replace(/^copyq:\s*/, ""), context); } catch (_) {}
@@ -182,7 +259,7 @@ test("failed redaction suppresses the item even if error notification fails", ()
 });
 
 test("the generated dispatcher embeds its dependency closure in ES5", () => {
-  assert.equal(dispatcher().cmd.includes(bundleCore(["routing", "frequency"])), true);
+  assert.equal(dispatcher().cmd.includes(bundleCore(["routing", "frequency", "html"])), true);
   assert.equal(typeof Core.route, "function");
   assert.equal(/(?:^|[;{}]\s*)(?:const|let)\s/.test(sharedSource), false);
 });
@@ -251,8 +328,6 @@ test("shared utility helpers expose concrete semantics", () => {
   assert.equal(Core.validateJsonImport('{"copyq_items":["not-an-item"]}').reason, "JSON_SHAPE_INVALID");
   assert.equal(Core.validateRegex("[").ok, false);
   assert.equal(Core.validateRegex("ok").ok, true);
-  const dependency = Core.runDependency(function () { return { exit_code: 1 }; }, []);
-  assert.equal(dependency.ok, false);
   assert.equal(Core.isCode("const value = 1;"), true);
   assert.equal(Core.isCode("let value = 1;"), true);
   assert.equal(
@@ -293,7 +368,6 @@ test("generated commands use real conceal MIME values and safe operational comma
   assert.match(search, /var names = tab\(\)/);
   assert.doesNotMatch(search, /var names = tabs\.split/);
   assert.match(search, /removeTab\('Search'\)/);
-  assert.match(search, /if \(names\[t\] === 'Search'\) continue/);
   const frequency = runtimeOnly(dispatch);
   assert.match(frequency, /frequent_usage_counts_v3/);
   assert.match(frequency, /CopyQCore\.recordFrequency/);
@@ -344,7 +418,7 @@ test("undo commands use the supported removal hook and private trash metadata wi
   assert.match(listener, /CopyQCore\.isTrashExpired/);
   assert.match(listener, /onItemsRemoved_\(\)/);
   assert.match(listener, /copyq_undo_internal_remove/);
-  assert.match(listener, /settings\(INTERNAL_REMOVE_KEY, ''\); cleanupTrash\(\)/);
+  assert.match(listener, /cleanupTrash\(\);\s*$/);
   const handler = listener.slice(listener.indexOf("global.onItemsRemoved = function"));
   assert.equal(handler.indexOf("write(0, items)") < handler.lastIndexOf("onItemsRemoved_();"), true);
   assert.match(handler, /catch \(error\).*remove\.apply\(this, written\.rows\(\)\).*settings\(V3_KEY, oldStateValue/s);

@@ -15,7 +15,7 @@ function dispatcherBody() {
     "var frequency = null; if (routed.frequencyEligible) { var state = settingsObject(V3_KEY, { version: 3, counters: {}, clock: 0 }); var v2 = settingsObject(V2_KEY, { version: 2, counters: {}, clock: 0 }); var legacy = settingsObject(LEGACY_KEY, {}); frequency = CopyQCore.recordFrequency(state, v2, legacy, text); settings(V3_KEY, JSON.stringify(frequency.state)); }",
     "if (frequency && frequency.result.promote) { var originalTab = selectedTab(); var key = frequency.result.key; var frequentItem = {}; frequentItem[mimeText] = frequency.result.canonicalText; frequentItem[FREQ_KEY_MIME] = key; frequentItem[FREQ_COUNT_MIME] = String(frequency.result.count); var escapedKey = key.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&'); tab('Frequent'); var existing = ItemSelection('Frequent').select(new RegExp('^' + escapedKey + '$'), FREQ_KEY_MIME); if (existing.length) { existing.setItemAtIndex(0, frequentItem); existing.move(0); } else { insert(0, frequentItem); } tab(originalTab); }",
     routingLines + " if (routed.action === 'passthrough') abort();",
-  ]), ["routing", "frequency"]);
+  ]), ["routing", "frequency", "html"]);
 }
 
 module.exports = dispatcherBody;

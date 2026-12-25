@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 Describe 'Isolated CopyQ 16 runtime acceptance' {
     BeforeAll {
+        Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'modules\CopyQ.Isolated.psm1') -Force
         $script:CopyQ = Join-Path $env:ProgramFiles 'CopyQ\copyq.exe'
         $script:Session = 'cqrt-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
         $script:PrivateRoot = [IO.Path]::GetFullPath((Join-Path $env:TEMP $script:Session))
@@ -56,7 +57,7 @@ Describe 'Isolated CopyQ 16 runtime acceptance' {
         }
 
         function Start-IsolatedCopyQ {
-            $script:ServerProcess = Start-Process -FilePath $script:CopyQ -ArgumentList @('-s', $script:Session) -WindowStyle Hidden -PassThru
+            $script:ServerProcess = Start-IsolatedCopyQServer -Executable $script:CopyQ -Session $script:Session
             for ($attempt = 0; $attempt -lt 50; $attempt += 1) {
                 Start-Sleep -Milliseconds 100
                 $probe = Invoke-IsolatedCopyQ -Arguments @('tab')
@@ -267,7 +268,7 @@ Describe 'Isolated CopyQ 16 runtime acceptance' {
             @{Text=('sk-' + ('q' * 180)); Accepted=$false},
             @{Text='{"password":"ExamplePass123!","ok":true}'; Accepted=$true; Stored='{"password":"[REDACTED]","ok":true}'; Destination='Artifacts'},
             @{Text='const token = getToken();'; Accepted=$true; Stored='const token = getToken();'; Destination='Code'},
-            @{Text='token = getTokenFromStore()'; Accepted=$true; Stored='token = getTokenFromStore()'; Destination='Password Boundary Test'},
+            @{Text='token = getTokenFromStore()'; Accepted=$true; Stored='token = getTokenFromStore()'; Destination='Code'},
             @{Text='def login(user, password: str) -> bool:'; Accepted=$true; Stored='def login(user, password: str) -> bool:'; Destination='Code'},
             @{Text="const user = name;`nconst apiKey = `"abc123def456ghi789`";"; Accepted=$true; Stored="const user = name;`nconst apiKey = `"[REDACTED]`";"; Destination='Code'},
             @{Text="host: db`npassword: Tr0ub4dor&3"; Accepted=$true; Stored="host: db`npassword: [REDACTED]"; Destination='Password Boundary Test'},
@@ -426,6 +427,101 @@ testRealAction('copyq:\n'+prelude+worker+'\n'+ending);
             }
         } finally {
             Invoke-IsolatedEval "setCommands(importCommands(str(fromBase64('$baselineEncoded'))));'RESTORED'" | Out-Null
+        }
+    }
+
+    It 'checks a copy whose plain text CopyQ missed through both protection variants' {
+        $root = Split-Path -Parent $PSScriptRoot
+        $alternative = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([IO.File]::ReadAllText((Join-Path $root 'commands\alternatives\secret-protection.ini'))))
+        $baselineEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Invoke-IsolatedEval 'exportCommands(commands())')))
+        # Stand in for the current clipboard, so the test never reads the real one.
+        $prelude = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("var clipboard=function(){return '';};"))
+        $cases = @(
+            @{Html='<meta charset="utf-8"><pre><span>const</span> apiKey = <span>&quot;abc123def456ghi789&quot;</span>;</pre>'; Accepted=$true; Text='const apiKey = "[REDACTED]";'; Router='Code'; KeepsHtml=$false},
+            @{Html='<p>ghp_abcdefghijklmnopqrstuvwxyz1234567890</p>'; Accepted=$false},
+            @{Html='<p>Lunch at <b>noon</b> &amp; coffee</p>'; Accepted=$true; Text='Lunch at noon & coffee'; Router='Missed Text Test'; KeepsHtml=$true}
+        )
+        try {
+            foreach ($variant in @('router', 'standalone')) {
+                Invoke-IsolatedEval "var cs=importCommands(str(fromBase64('$baselineEncoded')));if('$variant'==='standalone'){cs=cs.filter(function(c){return c.internalId!=='canonical.dispatcher';});cs.unshift(importCommands(str(fromBase64('$alternative')))[0]);}var protection=cs.filter(function(c){return c.internalId===('$variant'==='router'?'canonical.dispatcher':'canonical.secret-protection');})[0];protection.cmd=protection.cmd.replace(/^copyq:\s*/,'copyq:\n'+str(fromBase64('$prelude'))+'\n');setCommands(cs);'READY'" | Should Be 'READY'
+                foreach ($case in $cases) {
+                    $html = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($case.Html))
+                    $result = Invoke-IsolatedEval "setData(mimeHtml,fromBase64('$html'));setData(mimeOutputTab,'Missed Text Test');var accepted=runAutomaticCommands();var destination=str(data(mimeOutputTab));var item={};if(accepted){saveData();tab(destination);item=getItem(0);}JSON.stringify({accepted:accepted,destination:destination,text:str(item[mimeText]),html:str(item[mimeHtml]||'')})" | ConvertFrom-Json
+                    $result.accepted | Should Be $case.Accepted
+                    if (-not $case.Accepted) { continue }
+                    $result.text | Should Be $case.Text
+                    $result.destination | Should Be $(if ($variant -eq 'router') { $case.Router } else { 'Missed Text Test' })
+                    $result.html | Should Be $(if ($case.KeepsHtml) { $case.Html } else { '' })
+                }
+            }
+        } finally {
+            Invoke-IsolatedEval "setCommands(importCommands(str(fromBase64('$baselineEncoded'))));'RESTORED'" | Out-Null
+        }
+    }
+
+    It 'moves items that no longer fit into the trash when undo restores into a full tab' {
+        $undo = "var notices=[];var notification=function(){notices.push(Array.prototype.join.call(arguments,' '));};var c=commands().filter(function(x){return x.internalId==='canonical.undo-delete';})[0];eval(c.cmd.replace(/^copyq:\s*/,''));"
+        $list = "function texts(name){tab(name);var out=[];for(var i=0;i<size();i++)out.push(str(read(mimeText,i)));return out.join(',');}"
+        $limit = Invoke-IsolatedEval "str(config('maxitems'))"
+        try {
+            # Two deleted items come back, two older ones make room, and the pinned last item stays.
+            Invoke-IsolatedEval "$list;tab('(trash)');while(size())remove(0);config('maxitems',5);tab('Full Tab');['c','b','a2','a1'].forEach(function(t){insert(0,t);});remove(0,1);insert(0,'new2');insert(0,'new1');var pinned={};pinned[mimeText]='pinned';pinned['application/x-copyq-item-pinned']='1';insert(size(),pinned);texts('Full Tab')" | Should Be 'new1,new2,b,c,pinned'
+            $result = Invoke-IsolatedEval "$undo$list;JSON.stringify({tab:texts('Full Tab'),trash:texts('(trash)'),notices:notices.join('|')})" | ConvertFrom-Json
+            ($result.tab.Split(',') | Sort-Object) -join ',' | Should Be 'a1,a2,new1,new2,pinned'
+            $result.trash | Should Be 'b,c'
+            $result.notices | Should Match 'oldest items went to the trash: 2'
+            # The next Undo works on what was deleted last, not on the displaced items.
+            Invoke-IsolatedEval "tab('Full Tab');remove(0);$undo$list;texts('(trash)')" | Should Be 'b,c'
+            Invoke-IsolatedEval "tab('Full Tab');String(ItemSelection('Full Tab').select(/.+/,'application/x-copyq-undo-restore-batch').length)" | Should Be '0'
+            # With room again, Undo brings the displaced items back in order.
+            Invoke-IsolatedEval "config('maxitems',9);$undo$list;texts('Full Tab').split(',').filter(function(t){return t==='b'||t==='c';}).join(',')+' '+texts('(trash)')" | Should Be 'b,c'
+        } finally {
+            Invoke-IsolatedEval "config('maxitems',$limit);'RESTORED'" | Out-Null
+        }
+    }
+
+    It 'puts displaced items back when an undo into a full tab fails' {
+        $limit = Invoke-IsolatedEval "str(config('maxitems'))"
+        try {
+            Invoke-IsolatedEval "tab('(trash)');while(size())remove(0);config('maxitems',3);tab('Full Rollback');insert(0,'c');insert(0,'b');insert(0,'a');remove(0);insert(0,'new');'READY'" | Should Be 'READY'
+            $failure = "var c=commands().filter(function(x){return x.internalId==='canonical.undo-delete';})[0];var body=c.cmd.replace(/^copyq:\s*/,'').replace('tab(TRASH_TAB); remove.apply(this, trashRows);',`"throw new Error('TEST_REMOVE_BLOCKED');`");eval(body);"
+            Invoke-IsolatedCopyQ -Arguments @('eval', '-') -InputText $failure | Out-Null
+            Invoke-IsolatedEval "function texts(name){tab(name);var out=[];for(var i=0;i<size();i++)out.push(str(read(mimeText,i)));return out.join(',');}texts('Full Rollback')+' '+texts('(trash)')" | Should Be 'new,b,c a'
+        } finally {
+            Invoke-IsolatedEval "config('maxitems',$limit);tab('(trash)');while(size())remove(0);'RESTORED'" | Out-Null
+        }
+    }
+
+    It 'searches every tab except the trash and says when matches do not fit' {
+        $search = "var notices=[];var notification=function(){notices.push(Array.prototype.join.call(arguments,' '));};var dialog=function(){return 'needle';};var c=commands().filter(function(x){return x.internalId==='canonical.regex-search';})[0];eval(c.cmd.replace(/^copyq:\s*/,''));tab('Search');var out=[];for(var n=0;n<size();n++)out.push(str(read(mimeText,n)));JSON.stringify({found:out.join(','),notices:notices.join('|')})"
+        $limit = Invoke-IsolatedEval "str(config('maxitems'))"
+        try {
+            Invoke-IsolatedEval "tab('Search One');insert(0,'needle 2');insert(0,'hay');insert(0,'needle 1');tab('Search Two');insert(0,'needle 3');insert(0,'needle gone');remove(0);'READY'" | Should Be 'READY'
+            $result = Invoke-IsolatedEval $search | ConvertFrom-Json
+            $result.found | Should Be 'needle 1,needle 2,needle 3'
+            $result.notices | Should BeNullOrEmpty
+            # Lowering the limit trims tabs, so each one here stays within it.
+            Invoke-IsolatedEval "removeTab('Search');config('maxitems',2);tab('Search Three');insert(0,'needle 4');'READY'" | Should Be 'READY'
+            $result = Invoke-IsolatedEval $search | ConvertFrom-Json
+            @($result.found.Split(',')).Count | Should Be 2
+            $result.notices | Should Match 'Showing the first 2 of \d+ matches'
+        } finally {
+            Invoke-IsolatedEval "config('maxitems',$limit);'RESTORED'" | Out-Null
+        }
+    }
+
+    It 'says why nothing was deleted when a deletion is larger than the trash' {
+        $limit = Invoke-IsolatedEval "str(config('maxitems'))"
+        try {
+            Invoke-IsolatedEval "tab('(trash)');while(size())remove(0);tab('Large Delete');insert(0,'item');settings('test_notice','');'READY'" | Should Be 'READY'
+            # Outside a real deletion only one item counts as current, so repeat it.
+            $needle = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('var items = selected.items();'))
+            $program = "config('maxitems',4);var body=commands().filter(function(c){return c.internalId==='canonical.undoable-delete-listener';})[0].cmd;body=body.replace(str(fromBase64('$needle')),function(found){return found+'while(items.length<6)items.push(items[0]);';}).replace('var onItemsRemoved_ = global.onItemsRemoved || function () {};','var onItemsRemoved_ = function () {};');var notification=function(){settings('test_notice',Array.prototype.join.call(arguments,' '));};show('Large Delete');selectItems(0);eval(body);global.onItemsRemoved();"
+            Invoke-IsolatedCopyQ -Arguments @('eval', '-') -InputText $program | Out-Null
+            Invoke-IsolatedEval "str(settings('test_notice'))" | Should Match 'Nothing was deleted. The trash holds 4 items'
+            Invoke-IsolatedEval "tab('(trash)');String(size())" | Should Be '0'
+        } finally {
+            Invoke-IsolatedEval "config('maxitems',$limit);'RESTORED'" | Out-Null
         }
     }
 

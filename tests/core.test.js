@@ -220,8 +220,6 @@ test("secret checks stay fast on one very long line", () => {
   assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 3000);
 });
 
-const { commandIdentity, mergeCommands } = require("../src/merge");
-const { findDuplicates } = require("../src/inventory");
 const { buildCandidate, stableStringify } = require("../src/commands");
 
 const root = path.resolve(__dirname, "..");
@@ -327,9 +325,32 @@ test("routes bare nameservers separately or as one copied list", () => {
 });
 
 test("routes code without classifying prose as code", () => {
-  assert.equal(isCode("const answer = items.map(function (item) { return item.id; });"), true);
-  assert.equal(isCode("The team will return the report after the meeting."), false);
-  assert.equal(routeContent({ text: "function demo() { return 1; }" }).action, "code");
+  for (const text of [
+    "function demo() { return 1; }", "const answer = items.map(function (item) { return item.id; });",
+    "token = getTokenFromStore()", "password: string;", "#!/bin/bash\necho hello", "import os", "from os import path",
+    "if (count > 3) return early", "x = 1\ny = scale(2)\nz = join(x, y)\nprint(z)", ".card {\n  color: red;\n  margin: 0;\n}",
+    "for name in names:\n    print(name)", 'if [ -n "$name" ]; then\n  echo "$name"\nfi', "$total = 1;\n$count = 2;",
+    "SELECT name FROM users WHERE id = 4", "This runs at start.\n\nconst user = name;\nstart(user);",
+  ]) assert.equal(routeContent({ text }).action, "code", text);
+  for (const text of [
+    "The team will return the report after the meeting.", "let me know when you arrive", "Let me know.", "let me know",
+    "using the old method works", "class starts at 9 tomorrow", "package arrived", "import taxes are due on Monday",
+    "export the file, then send it", "function keys are broken again", "wait for (at least) two days",
+    "if (and only if) you agree, sign it", "return the book to the library.", "@sam can you look at this?", "@sam",
+    "- what it does, when it runs, and what you still do each time;\n- what you tried;", "\u05E9\u05DC\u05D5\u05DD, \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D3\u05D1\u05E8 \u05DE\u05D7\u05E8?",
+  ]) assert.equal(routeContent({ text }).action, "default", text);
+});
+
+test("lists of links go to URLs, and prices are not shell prompts", () => {
+  for (const text of ["https://a.example/1\nhttps://b.example/2\nhttps://c.example/3", "https://a.example/1\r\n\r\nexample.org"]) {
+    assert.deepEqual(routeContent({ text }), { action: "url", frequencyEligible: true }, text);
+  }
+  assert.deepEqual(routeContent({ text: "https://a.example/?token=abcdef123\nhttps://b.example/2" }), {
+    action: "url", frequencyEligible: false, redactedText: "https://a.example/?token=[REDACTED]\nhttps://b.example/2",
+  });
+  for (const text of ["$5.00 for lunch\n$3 tip", "$ 5 for lunch\n$ 3 tip", "See https://a.example/1\nand https://b.example/2"]) {
+    assert.equal(routeContent({ text }).action, "default", text);
+  }
 });
 
 test("classifies strong technical artifacts without diverting short technical text", () => {
@@ -496,38 +517,12 @@ test("frequency state keeps dual hashes and prunes least recently used counters 
   assert.equal(typeof snapshot.counters[hashesFor("entry-4096").key].first, "string");
 });
 
-test("merges only managed identities while preserving unknown objects by identity", () => {
-  const unknown = { internalId: "user.unknown", nested: { preserve: true } };
-  const oldManaged = { internalId: "canonical.dispatcher", cmd: "old" };
-  const candidate = { internalId: "canonical.dispatcher", cmd: "new" };
-  const merged = mergeCommands([unknown, oldManaged], [candidate], manifest);
-  assert.equal(merged[0], unknown);
-  assert.equal(merged[1], candidate);
-  assert.equal(commandIdentity(candidate), "canonical.dispatcher");
-});
-
-test("refuses any candidate replacement of a protected identity", () => {
-  const protectedObject = { internalId: "moonlander.smart-title", raw: { untouched: true } };
-  assert.throws(() => mergeCommands([protectedObject], [{ internalId: "moonlander.smart-title" }], manifest), /protected/);
-});
-
-test("reports duplicate command names and shortcuts", () => {
-  const result = findDuplicates([
-    { name: "Duplicate", globalShortcuts: ["meta+shift+f"] },
-    { name: "Duplicate", globalShortcuts: ["Meta+Shift+F"] },
-  ]);
-  assert.deepEqual(result.duplicateNames[0].indices, [0, 1]);
-  assert.deepEqual(result.duplicateShortcuts[0].indices, [0, 1]);
-});
-
 test("candidate generation is deterministic and covers exactly the manifest's managed commands", () => {
   const first = stableStringify(buildCandidate());
   const second = stableStringify(buildCandidate());
   const candidate = JSON.parse(first);
   assert.equal(first, second);
-  assert.deepEqual(candidate.commands.map(commandIdentity).sort(), manifest.managedIdentities.slice().sort());
-  assert.equal(findDuplicates(candidate.commands).duplicateNames.length, 0);
-  assert.equal(findDuplicates(candidate.commands).duplicateShortcuts.length, 0);
+  assert.deepEqual(candidate.commands.map((entry) => entry.internalId).sort(), manifest.managedIdentities.slice().sort());
 });
 
 test("candidate contains the accepted utility set without Moonlander shortcuts", () => {
@@ -548,7 +543,7 @@ test("candidate contains the accepted utility set without Moonlander shortcuts",
 
 test("public manifest covers the exact generated canonical identities", () => {
   assert.deepEqual(
-    buildCandidate().commands.map(commandIdentity).sort(),
+    buildCandidate().commands.map((entry) => entry.internalId).sort(),
     canonical.map((entry) => entry.identity).sort(),
   );
 });

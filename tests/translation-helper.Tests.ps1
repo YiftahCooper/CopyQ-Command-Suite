@@ -4,8 +4,14 @@ $script:RepoRoot = Split-Path -Parent $PSScriptRoot
 $script:ModulePath = Join-Path $script:RepoRoot 'modules\CopyQ.Translation.psm1'
 
 Describe 'CopyQ Azure translation credential and response boundary' {
+    # Import once. Pester keeps its mocks in the module it first saw, so importing
+    # again for each test would leave them behind and send requests to Azure.
+    BeforeAll { Import-Module $script:ModulePath -Force }
+
+    AfterAll { Remove-Module CopyQ.Translation -Force -ErrorAction SilentlyContinue }
+
     BeforeEach {
-        Import-Module $script:ModulePath -Force
+        Mock Invoke-RestMethod -ModuleName CopyQ.Translation { throw 'UNEXPECTED_NETWORK_REQUEST' }
         $script:PrivateRoot = [IO.Path]::GetFullPath((Join-Path $env:TEMP ('copyq-translation-' + [guid]::NewGuid().ToString('N'))))
         $script:CredentialPath = Join-Path $script:PrivateRoot 'azure-key.dpapi'
         $script:ConfigurationPath = Join-Path $script:PrivateRoot 'translator.json'
@@ -15,7 +21,6 @@ Describe 'CopyQ Azure translation credential and response boundary' {
     }
 
     AfterEach {
-        Remove-Module CopyQ.Translation -Force -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $script:PrivateRoot) {
             Remove-Item -LiteralPath $script:PrivateRoot -Recurse -Force
         }
@@ -64,9 +69,12 @@ Describe 'CopyQ Azure translation credential and response boundary' {
     }
 
     It 'maps an HTTP failure to a static reason code' {
-        Mock Invoke-RestMethod -ModuleName CopyQ.Translation { throw 'network detail that must not escape' }
+        Mock Invoke-RestMethod -ModuleName CopyQ.Translation -ParameterFilter { $Method -eq 'Post' } {
+            throw 'network detail that must not escape'
+        }
         { Invoke-CopyQTranslator -Text 'שלום' -CredentialPath $script:CredentialPath } |
             Should Throw 'TRANSLATE_FAILED'
+        Assert-MockCalled Invoke-RestMethod -ModuleName CopyQ.Translation -Times 1 -Exactly -Scope It
     }
 
     It 'maps HTTP <StatusCode> to <Reason> without exposing service details' -TestCases @(

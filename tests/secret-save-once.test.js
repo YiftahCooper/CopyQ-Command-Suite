@@ -331,3 +331,11 @@ test("disabled main history never redirects an explicit save to an unrelated tab
   assert.equal(result.selected, "Unrelated Tab");
   assert.match(JSON.stringify(result.notices), /SECRET_SAVE_FAILED/);
 });
+
+test("the save action fits in one Windows command line", () => {
+  for (const command of [buildCandidate().commands[0], buildSecretProtection()]) {
+    const action = dispatch(command, uuid).actions[0];
+    const quoted = action.replace(/(\\*)"/g, '$1$1\\"');
+    assert.ok(quoted.length < 31000, "Windows allows 32,767 characters, including the path of copyq.exe: " + quoted.length);
+  }
+});

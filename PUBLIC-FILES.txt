@@ -8,8 +8,6 @@ manifest/public-commands.json
 src/commands.js
 src/core-node.js
 src/frequency.js
-src/inventory.js
-src/merge.js
 src/routing.js
 src/runtime.js
 src/secrets.js
@@ -67,7 +65,6 @@ src/core/casing.js
 src/core/html.js
 src/core/json.js
 src/core/regex.js
-src/core/dependencies.js
 src/runtime/clipboard-router.js
 src/runtime/move-to-trash.js
 src/runtime/undo-delete.js
@@ -86,6 +83,7 @@ src/runtime/web-search.js
 src/runtime/command-source.js
 src/runtime/secret-protection-fragment.js
 src/runtime/clipboard-image.js
+src/runtime/clipboard-text.js
 src/runtime/secret-protection.js
 src/runtime/secret-save-once.js
 src/runtime/secret-native-notification.js
@@ -95,6 +93,7 @@ commands/alternatives/secret-protection.ini
 docs/ARCHITECTURE.md
 CopyQ-Setup.cmd
 modules/CopyQ.Setup.psm1
+modules/CopyQ.Isolated.psm1
 scripts/Setup-CopyQ.ps1
 scripts/Build-SetupPackage.ps1
 scripts/setup/command-plan.js

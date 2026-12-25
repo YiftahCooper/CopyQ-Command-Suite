@@ -6,10 +6,10 @@ const path = require("node:path");
 // Build-time dependency graph. CopyQ receives self-contained code, never file
 // paths, Node APIs, or a separately installed module loader.
 const dependencies = {
-  common: [], urls: ["common"], secrets: ["common", "urls"],
-  artifacts: ["common"], code: [], markdown: [], frequency: ["common"],
+  common: [], urls: ["common"], secrets: ["common", "urls", "code"],
+  artifacts: ["common", "code"], code: [], markdown: ["code"], frequency: ["common"],
   trash: [], routing: ["common", "secrets", "urls", "artifacts", "code"],
-  casing: [], html: ["common"], json: [], regex: [], dependencies: [],
+  casing: [], html: ["common"], json: [], regex: [],
 };
 
 function dependencyOrder(requested) {

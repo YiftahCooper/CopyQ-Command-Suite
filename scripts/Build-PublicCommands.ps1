@@ -3,6 +3,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
+Import-Module (Join-Path $repoRoot 'modules\CopyQ.Isolated.psm1') -Force
 $manifestPath = Join-Path $repoRoot 'manifest\public-commands.json'
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
@@ -28,22 +29,31 @@ function Invoke-CopyQProcess {
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
-    $startInfo.RedirectStandardInput = $null -ne $StandardInput
+    $startInfo.RedirectStandardInput = $PSBoundParameters.ContainsKey('StandardInput')
+    # CopyQ speaks UTF-8 whatever the console's own code page is.
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    $startInfo.StandardOutputEncoding = $utf8
+    $startInfo.StandardErrorEncoding = $utf8
+    if ($startInfo.RedirectStandardInput) { $startInfo.StandardInputEncoding = $utf8 }
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $startInfo
     try {
         [void] $process.Start()
-        if ($null -ne $StandardInput) {
+        # Read both streams at once, or a full one can block the program forever.
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if ($startInfo.RedirectStandardInput) {
             $process.StandardInput.Write($StandardInput)
             $process.StandardInput.Close()
         }
-        $stdout = $process.StandardOutput.ReadToEnd()
-        $stderr = $process.StandardError.ReadToEnd()
-        $process.WaitForExit()
+        if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw "PROCESS_TIMEOUT: $FilePath"
+        }
         return [pscustomobject]@{
             ExitCode = $process.ExitCode
-            StdOut = $stdout
-            StdErr = $stderr
+            StdOut = $stdout.GetAwaiter().GetResult()
+            StdErr = $stderr.GetAwaiter().GetResult()
         }
     } finally {
         $process.Dispose()
@@ -56,9 +66,13 @@ if ($version -notmatch '^CopyQ Clipboard Manager (?:v)?16\.0\.0(?:\s|$)') {
     throw "COPYQ_16_REQUIRED: $version"
 }
 
-$modelJson = (& node -e "process.stdout.write(JSON.stringify(require('./src/public-commands').buildPublicCommands()))" 2>&1 | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($modelJson)) {
-    throw 'PUBLIC_COMMAND_MODEL_FAILED'
+$node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $node) { throw 'NODE_NOT_FOUND' }
+$modelResult = Invoke-CopyQProcess -FilePath $node.Source -ArgumentList @(
+    '-e', 'process.stdout.write(JSON.stringify(require(process.argv[1]).buildPublicCommands()))', (Join-Path $repoRoot 'src/public-commands'))
+$modelJson = $modelResult.StdOut
+if ($modelResult.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($modelJson)) {
+    throw "PUBLIC_COMMAND_MODEL_FAILED: $($modelResult.StdErr)"
 }
 $model = $modelJson | ConvertFrom-Json
 if (@($model.commands).Count -ne 18) { throw 'PUBLIC_COMMAND_COUNT_INVALID' }
@@ -78,7 +92,7 @@ $env:COPYQ_SETTINGS_PATH = $settingsPath
 $env:COPYQ_ITEM_DATA_PATH = $itemPath
 
 try {
-    Start-Process -FilePath $copyq -ArgumentList @('-s', $session) -WindowStyle Hidden
+    [void] (Start-IsolatedCopyQServer -Executable $copyq -Session $session)
     $ready = $false
     for ($attempt = 0; $attempt -lt 40; $attempt += 1) {
         Start-Sleep -Milliseconds 100
@@ -104,6 +118,8 @@ try {
         }
     }
 
+    # Write nothing until every file has been exported and imported back.
+    $files = [ordered]@{}
     foreach ($output in $outputs) {
         $identitiesJson = ConvertTo-Json -InputObject @($output.Identities) -Compress
         $exportProgram = "var model=$modelJson;var ids=$identitiesJson;var selected=model.commands.concat(model.alternatives).filter(function(command){return ids.indexOf(command.internalId)>=0;});exportCommands(selected)"
@@ -121,12 +137,15 @@ try {
             throw "COMMAND_IDENTITY_MISMATCH: $($output.Path)"
         }
 
-        $destination = Join-Path $repoRoot ($output.Path -replace '/', '\')
+        $files[(Join-Path $repoRoot ($output.Path -replace '/', '\'))] = $export.StdOut
+    }
+
+    foreach ($destination in $files.Keys) {
         $destinationRoot = Split-Path -Parent $destination
         if (-not (Test-Path -LiteralPath $destinationRoot -PathType Container)) {
             New-Item -ItemType Directory -Path $destinationRoot | Out-Null
         }
-        [IO.File]::WriteAllText($destination, $export.StdOut, [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($destination, $files[$destination], [Text.UTF8Encoding]::new($false))
     }
 
     [pscustomobject]@{
@@ -135,7 +154,6 @@ try {
         Canonical = @($manifest.commands | Where-Object group -eq 'canonical').Count
         Moonlander = @($manifest.commands | Where-Object group -eq 'moonlander').Count
         All = @($manifest.commands).Count
-        DuplicateShortcuts = 0
     } | ConvertTo-Json -Compress
 } finally {
     if ($copyq -and $session) {

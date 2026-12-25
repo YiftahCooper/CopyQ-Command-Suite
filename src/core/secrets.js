@@ -6,6 +6,10 @@ var hasFormat = common.hasFormat;
 var urls = require("./urls");
 var credentialUrl = urls.credentialUrl;
 var isStandaloneUrl = urls.isStandaloneUrl;
+var code = require("./code");
+var codeLine = code.codeLine;
+var settingsLine = code.settingsLine;
+var plainlyCode = code.plainlyCode;
 
 function decode(part) {
   var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -80,32 +84,6 @@ function codeExpression(value, after) {
 function possibleExpression(value) {
   var text = value.replace(/[)"'`:]+$/, '');
   return /^[ -~]+$/.test(text) && !/[@#^\\"'`]|[!%]$/.test(text) && harmlessParts(text);
-}
-function codeLine(line) {
-  if (/^\s*[\w ]+=[^;"'()]*(?:;[\w ]+=[^;"'()]*)+;?\s*$/.test(line)) return false; // Connection string.
-  return /(?:;|\)\s*(?:->.*)?[{:]|=>\s*\{|\w\()\s*$/.test(line) || /^\s*[)}\]]*\)[)}\];,]*\s*$/.test(line)
-    || /=>|===|!==|&&|\|\||\w\s*:=\s/.test(line)
-    || /^\s*(?:const|let|var)\s+[\w$\[{]/.test(line)
-    || /^\s*(?:import\s+[\w.{*"']+|from\s+[\w.]+\s+import\b|package\s+[\w.]+\s*$|#include\b|#define\b|<\?php|@\w+|\/\/|\/\*|return(?:\s+[\w$.]+)?\s*$|return\b.*[(\[.])/.test(line)
-    || /^\s*(?:export\s+(?:default|const|let|var|function|class|async|type|interface)|(?:async\s+)?(?:def|function|func|fn)|(?:public|private|protected|static|final|abstract)\s+\w+|(?:data\s+)?class|struct|interface|enum|impl|namespace)\s+[\w$*]/.test(line)
-    || /^\s*(?:if|elif|else|for|while|with|try|except|finally|case)\b.*:\s*$/.test(line)
-    || /^\s*(?:(?:self|this)\.|\$\w+(?:->\w+)*\s*=)/.test(line)
-    || /^\s*(?:[\w$.]+\s*(?::\s*[\w.\[\]]+\s*)?=\s*)?(?:(?:await|new|return)\s+)?[\w$.]+\(.*\)[;:]?\s*$/.test(line)
-    || /^\s*(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|WHERE)\s/.test(line);
-}
-function settingsLine(line) {
-  return /^\s*(?:-\s+)?["']?[\w.-]+["']?\s*:(?:\s+(?!\w+ = )[^;,({\[]*)?$/.test(line) || /^\s*(?:export\s+|set\s+)?[\w.-]+=[^;,(]*$/.test(line)
-    || /^\s*\[[\w .-]+\]\s*$/.test(line) || /^\s*\[?(?:\d{4}-\d\d-\d\d|\d\d:\d\d:\d\d|TRACE|DEBUG|INFO|WARN|ERROR)/.test(line);
-}
-// "Plainly code" means that more lines look like code than like settings or logs.
-function plainlyCode(text) {
-  var balance = 0;
-  text.split(/\r\n?|\n/).forEach(function (line) {
-    // Both ends are enough to recognize a line, however long it is.
-    if (line.length > 1000) line = line.slice(0, 500) + ' ' + line.slice(-500);
-    if (codeLine(line)) balance += 1; else if (settingsLine(line)) balance -= 1;
-  });
-  return balance > 0;
 }
 // Whitespace-free code that would otherwise look like a password: a call, or a
 // numeric setting such as max_tokens=4096, or one markup element.
@@ -195,8 +173,8 @@ function redactSecrets(value) {
       if (c === '"' || c === '`' || (c === "'" && (!/[A-Za-z0-9]/.test(text.charAt(i - 1)) || /(?:^|\W)[rbfu]{1,2}$/i.test(text.slice(Math.max(0, i - 3), i))))) quote = c;
     }
   }
-  var code;
-  function inCode() { if (code === undefined) code = plainlyCode(original); return code; }
+  var wholeIsCode;
+  function inCode() { if (wholeIsCode === undefined) wholeIsCode = plainlyCode(original); return wholeIsCode; }
   function labelledPart(text) {
     var pairs = /(\b(?:[A-Za-z_][A-Za-z0-9_]*[_-])?(?:password|passwd|token|secret|api[_-]?key|client[_-]?secret|access[_-]?token)(?:[_-][A-Za-z0-9_]+)?["']?)(?:\s*:\s*[&*]?[A-Za-z_][\w.]*(?:[<\[][\w\s,.|<>\[\]]{0,200}[>\]])?(?:\s*\|\s*\w+)*\s+(?==\s))?\s*(:=|=>|[:=])(\s*)(?:([rbfu]{1,2}|\$@?|@)?(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|`([^`]+)`)|(\[REDACTED\]|\$\{[A-Za-z_][A-Za-z0-9_]*\}|[^\s,;}\]]+))/gi;
     var output = ''; var copied = 0; var tracked = 0; var match; var start; var value; var quoted; var inner; var literal; var lineHeadAtKey = '';

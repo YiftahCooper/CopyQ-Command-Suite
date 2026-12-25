@@ -48,6 +48,8 @@ Describe 'CopyQ bilingual OCR dependency' {
             $start.RedirectStandardInput = $true
             $start.RedirectStandardOutput = $true
             $start.RedirectStandardError = $true
+            # Tesseract writes UTF-8 whatever the console's own code page is.
+            $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
             $process = [Diagnostics.Process]::new()
             $process.StartInfo = $start
             try {
@@ -55,10 +57,10 @@ Describe 'CopyQ bilingual OCR dependency' {
                 $bytes = [IO.File]::ReadAllBytes($Path)
                 $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
                 $process.StandardInput.BaseStream.Close()
-                $stdout = $process.StandardOutput.ReadToEnd()
-                $stderr = $process.StandardError.ReadToEnd()
+                $stdout = $process.StandardOutput.ReadToEndAsync()
+                $stderr = $process.StandardError.ReadToEndAsync()
                 $process.WaitForExit()
-                return [pscustomobject]@{ ExitCode = $process.ExitCode; StdOut = $stdout; StdErr = $stderr }
+                return [pscustomobject]@{ ExitCode = $process.ExitCode; StdOut = $stdout.GetAwaiter().GetResult(); StdErr = $stderr.GetAwaiter().GetResult() }
             } finally {
                 $process.Dispose()
             }
@@ -96,6 +98,7 @@ Describe 'CopyQ bilingual OCR dependency' {
 
     It 'runs the exported CopyQ command when Tesseract is installed but absent from PATH' {
         Import-Module (Join-Path $PSScriptRoot '../modules/CopyQ.Setup.psm1') -Force
+        Import-Module (Join-Path $PSScriptRoot '../modules/CopyQ.Isolated.psm1') -Force
         $session='cqoc-'+[guid]::NewGuid().ToString('N').Substring(0,8)
         $priorPath=$env:PATH; $priorSettings=$env:COPYQ_SETTINGS_PATH; $priorItems=$env:COPYQ_ITEM_DATA_PATH
         $env:COPYQ_SETTINGS_PATH=Join-Path $FixtureRoot 'settings'
@@ -104,7 +107,7 @@ Describe 'CopyQ bilingual OCR dependency' {
         $env:PATH=''
         $server=$null
         try {
-            $server=Start-Process $context.Executable -ArgumentList @('-s',$session) -WindowStyle Hidden -PassThru
+            $server=Start-IsolatedCopyQServer -Executable $context.Executable -Session $session
             Start-Sleep -Milliseconds 500
             $png=[Convert]::ToBase64String([IO.File]::ReadAllBytes($MixedFixture))
             $ini=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../commands/individual/copy-text-in-image.ini')))
