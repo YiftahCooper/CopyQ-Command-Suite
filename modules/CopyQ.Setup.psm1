@@ -20,6 +20,21 @@ function New-CopyQSetupProfile {
     @{ schema = 1; commands = @($Commands); shortcuts = @{}; packageDigest = $PackageDigest; azureRegion = '' }
 }
 
+# Key names as Qt writes them (CopyQ stores them in lower case), plus Qt's long
+# spellings. Any single character is a key too, including punctuation.
+$script:ShortcutPattern = '^(?:(?:Ctrl|Alt|Shift|Meta|Num)\+)*(?:\S|F(?:[1-9]|[12][0-9]|3[0-5])|' +
+    'Space|Tab|Backtab|Backspace|Return|Enter|Esc|Escape|Ins|Insert|Del|Delete|Home|End|Left|Up|Right|Down|' +
+    'PgUp|PgDown|Page Up|Page Down|Pause|Print|Print Screen|SysReq|CapsLock|NumLock|ScrollLock|Menu|Help|' +
+    'Clear|Select|Execute|Cancel|Printer|Play|Zoom|Sleep|Back|Forward|Stop|Refresh|Search|Favorites|Home Page|' +
+    'Volume Down|Volume Mute|Volume Up|Media Play|Media Pause|Media Stop|Media Previous|Media Next|' +
+    'Toggle Media Play/Pause|Launch Mail|Launch Media|Launch \([0-9A-H]\))\z'
+
+# Only for shortcuts typed in the wizard or loaded from a file. Those already
+# installed in CopyQ are kept as they are, so they are not judged here.
+function Assert-CopyQSetupShortcut($Shortcuts) {
+    foreach ($shortcut in $Shortcuts) { if ($shortcut -notmatch $script:ShortcutPattern) { throw "PROFILE_SHORTCUT_INVALID: $shortcut" } }
+}
+
 function Assert-CopyQSetupProfile($Profile) {
     if ($Profile -isnot [Collections.IDictionary]) { throw 'PROFILE_INVALID' }
     foreach ($key in $Profile.Keys) { if ($key -notin @('schema','commands','shortcuts','packageDigest','azureRegion')) { throw 'PROFILE_UNKNOWN_FIELD' } }
@@ -32,9 +47,7 @@ function Assert-CopyQSetupProfile($Profile) {
         if ($entry -isnot [Collections.IDictionary] -or $entry.Count -ne 2 -or -not $entry.Contains('local') -or -not $entry.Contains('global')) { throw 'PROFILE_SHORTCUT_INVALID' }
         foreach ($scope in @('local','global')) {
             if ($entry[$scope] -isnot [array]) { throw 'PROFILE_SHORTCUT_INVALID' }
-            foreach ($shortcut in $entry[$scope]) {
-                if ($shortcut -isnot [string] -or $shortcut -notmatch '^(?:(?:Ctrl|Alt|Shift|Meta)\+)*(?:F(?:[1-9]|[12][0-9]|3[0-5])|[A-Z0-9]|Delete|Insert|Space|Tab|Home|End|Up|Down|Left|Right|Escape)$') { throw 'PROFILE_SHORTCUT_INVALID' }
-            }
+            foreach ($shortcut in $entry[$scope]) { if ($shortcut -isnot [string]) { throw 'PROFILE_SHORTCUT_INVALID' } }
         }
     }
     if ($Profile.packageDigest -and $Profile.packageDigest -notmatch '^[a-f0-9]{64}$') { throw 'PROFILE_DIGEST_INVALID' }
@@ -50,6 +63,7 @@ function Read-CopyQSetupProfile([string] $Path) {
     if ((Get-Item -LiteralPath $Path).Length -gt 1MB) { throw 'PROFILE_TOO_LARGE' }
     try { $profile = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable } catch { throw 'PROFILE_JSON_INVALID' }
     Assert-CopyQSetupProfile $profile
+    foreach ($entry in $profile.shortcuts.Values) { Assert-CopyQSetupShortcut $entry.local; Assert-CopyQSetupShortcut $entry.global }
     return $profile
 }
 
@@ -72,9 +86,12 @@ function New-CopyQSetupContext {
           [string] $Session = '', [string] $StateRoot = (Join-Path $env:LOCALAPPDATA 'CopyQCommandSuite/setup'))
     if (-not $Executable) {
         $found = Get-Command copyq.exe -ErrorAction SilentlyContinue
-        $Executable = if ($found) { $found.Source } else { Join-Path $env:ProgramFiles 'CopyQ/copyq.exe' }
+        $Executable = if ($found) { $found.Source } else {
+            @((Join-Path $env:ProgramFiles 'CopyQ/copyq.exe'),(Join-Path $env:LOCALAPPDATA 'Programs/CopyQ/copyq.exe')) |
+                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        }
     }
-    if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw 'COPYQ_NOT_INSTALLED' }
+    if (-not $Executable -or -not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw 'COPYQ_NOT_INSTALLED' }
     $package = Get-CopyQSetupPackage $Root
     $statePath = [IO.Path]::GetFullPath($StateRoot)
     $repoPrefix = $package.Root.TrimEnd('/','\') + [IO.Path]::DirectorySeparatorChar
@@ -96,14 +113,18 @@ function Invoke-CopyQSetupProcess($Context, [string[]] $Arguments, [string] $Inp
         [void]$process.Start()
         $out=$process.StandardOutput.ReadToEndAsync(); $err=$process.StandardError.ReadToEndAsync()
         $write=$process.StandardInput.WriteAsync($InputText)
-        if (-not $write.Wait($TimeoutSeconds * 1000)) { $process.Kill(); throw 'COPYQ_TIMEOUT' }
-        $process.StandardInput.Close()
+        # When CopyQ is not running, the client exits without reading its input.
+        # The write then fails, but the exit code and stderr tell the reason.
+        if ([Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($write),$TimeoutSeconds * 1000) -lt 0) { $process.Kill(); throw 'COPYQ_TIMEOUT' }
+        try { $process.StandardInput.Close() } catch [IO.IOException] { }
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) { $process.Kill(); throw 'COPYQ_TIMEOUT' }
         $stderr=$err.GetAwaiter().GetResult()
         if ($process.ExitCode -ne 0) {
-            $reason = [regex]::Match($stderr,'(?:COMMAND_STATE_CHANGED|DUPLICATE_IDENTITY|SHORTCUT_CONFLICT|NAME_CONFLICT|PROTECTION_CONFLICT|UNKNOWN_COMMAND|PACKAGE_IDENTITY_INVALID)')
+            # The backtrace after the message quotes this script, so ignore it.
+            $reason = [regex]::Match(($stderr -split '--- backtrace',2)[0],'COMMAND_STATE_CHANGED|COMMAND_ROUNDTRIP_UNSTABLE|DUPLICATE_IDENTITY|SHORTCUT_CONFLICT[^\r\n]*|NAME_CONFLICT|PROTECTION_CONFLICT|UNKNOWN_COMMAND|PACKAGE_IDENTITY_INVALID')
             if ($reason.Success) { throw $reason.Value }
-            throw 'COPYQ_REQUEST_FAILED'
+            # CopyQ exits with 4 when a script fails, and 1 when it cannot connect.
+            throw $(if ($process.ExitCode -eq 4) { 'COPYQ_SCRIPT_FAILED' } else { 'COPYQ_REQUEST_FAILED' })
         }
         return $out.GetAwaiter().GetResult().TrimEnd("`r","`n")
     } finally { $process.Dispose() }
@@ -179,7 +200,7 @@ function Install-CopyQSetupSelection($Context, $Preview) {
             } else { $receipt.rollback='refused-drift'; $receipt.next='inspect-commands' }
         } catch { $receipt.rollback='unverified'; $receipt.next='verify-or-restore' }
         Write-CopyQSetupReceipt $receipt $receiptPath
-        throw ($receipt.reason + '; recovery receipt: ' + $receiptPath)
+        throw ($receipt.reason + '; rollback: ' + $receipt.rollback + '; recovery receipt: ' + $receiptPath)
     }
 }
 

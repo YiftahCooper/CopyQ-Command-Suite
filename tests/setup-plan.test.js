@@ -113,3 +113,42 @@ test('duplicate identities, unowned names and shortcut collisions stop before mu
   assert.deepEqual(p.commands[1].shortcuts,['Ctrl+Shift+Z']);
   assert.deepEqual(undo.shortcuts,['Ctrl+Z']);
 });
+test('an update keeps a command, its global shortcut and its shortcuts as the user left them', () => {
+  const custom = {name:'Custom',cmd:'mine',enable:true};
+  const pack = {internalId:'canonical.ocr',name:'OCR',cmd:'new',enable:true,shortcuts:[],globalShortcuts:['meta+ctrl+t'],isGlobalShortcut:true};
+  const installed = {...pack,cmd:'old',enable:false,isGlobalShortcut:false};
+  const same = {'canonical.ocr':{local:[],global:['Meta+Ctrl+T']}};
+  for (const overrides of [{}, same]) {
+    const p = setup.plan([custom,installed],[pack],serialize,overrides);
+    assert.equal(p.commands[1].cmd,'new');
+    assert.equal(p.commands[1].enable,false);
+    assert.equal(p.commands[1].isGlobalShortcut,false);
+    assert.deepEqual([p.keptDisabled,p.keptGlobalOff],[['canonical.ocr'],['canonical.ocr']]);
+    assert.deepEqual(setup.plan(p.commands,[pack],serialize,overrides).unchanged,['canonical.ocr']);
+  }
+  const edited = setup.plan([installed],[pack],serialize,{'canonical.ocr':{local:[],global:['F9']}});
+  assert.equal(edited.commands[0].isGlobalShortcut,true);
+  assert.deepEqual(edited.keptGlobalOff,[]);
+  const own = setup.plan([{...installed,shortcuts:['ctrl+k'],globalShortcuts:['f9']}],[pack],serialize,{}).commands[0];
+  assert.deepEqual([own.shortcuts,own.globalShortcuts],[['ctrl+k'],['f9']]);
+  assert.equal(setup.plan([],[pack],serialize,{}).commands[0],pack);
+});
+test('a disabled protection command stays off, except when it replaces the active one', () => {
+  const off = {...router,cmd:'old',enable:false};
+  assert.equal(setup.plan([off],[router],serialize,{}).commands[0].enable,false);
+  assert.equal(setup.plan([off,{...secret,enable:false}],[router],serialize,{}).commands[0].enable,false);
+  const switched = setup.plan([off,{...secret,enable:true}],[router],serialize,{});
+  assert.notEqual(switched.commands[0].enable,false);
+  assert.deepEqual(switched.keptDisabled,[]);
+});
+test('only commands that are switched on can conflict, and the message names both', () => {
+  const mine = {name:'Mine',shortcuts:['ctrl+z'],enable:true};
+  assert.throws(()=>setup.plan([mine],[undo],serialize,{}),/SHORTCUT_CONFLICT: ctrl\+z .*"Undo".*"Mine"|SHORTCUT_CONFLICT: ctrl\+z .*"Mine".*"Undo"/i);
+  assert.doesNotThrow(()=>setup.plan([{...mine,enable:false}],[undo],serialize,{}));
+  assert.doesNotThrow(()=>setup.plan([mine,{...undo,cmd:'old',enable:false}],[undo],serialize,{}));
+  assert.doesNotThrow(()=>setup.plan([],[{...undo,shortcuts:['Ctrl+Z','ctrl+z']}],serialize,{}));
+  const global = {name:'Mine',globalShortcuts:['f9'],isGlobalShortcut:false};
+  const wants = {internalId:'canonical.ocr',name:'OCR',globalShortcuts:['F9'],isGlobalShortcut:true};
+  assert.doesNotThrow(()=>setup.plan([global],[wants],serialize,{}));
+  assert.throws(()=>setup.plan([{...global,isGlobalShortcut:true}],[wants],serialize,{}),/SHORTCUT_CONFLICT/);
+});

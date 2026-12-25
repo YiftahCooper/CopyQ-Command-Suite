@@ -16,7 +16,9 @@ var CopyQSetupPlan = (function () {
         if (result.indexOf(ROUTER) >= 0 && result.indexOf(SECRET) >= 0) throw new Error('PROTECTION_CONFLICT');
         return result;
     }
-    function list(value) { return value ? (Array.isArray(value) ? value : [value]) : []; }
+    function list(value) { return (Array.isArray(value) ? value : [value]).filter(function (x) { return !!x; }); }
+    function shortcutKey(value) { return String(value).replace(/\s/g,'').toLowerCase(); }
+    function sameShortcuts(a, b) { return list(a).map(shortcutKey).join(' ') === list(b).map(shortcutKey).join(' '); }
     // Read-only compatibility for the original companion wrappers. Matching the
     // complete known wrapper avoids adopting a same-name custom transformation.
     function commandIdentity(c) {
@@ -52,12 +54,27 @@ var CopyQSetupPlan = (function () {
     }
     function plan(existing, chosen, serialize, overrides) {
         var selected = {}, seen = {}, added = [], updated = [], unchanged = [], removed = [];
-        var existingIds = commandIdentities(existing);
+        var existingIds = commandIdentities(existing), installed = {}, keptDisabled = [], keptGlobalOff = [];
+        existing.forEach(function (c, index) { var id = existingIds[index]; if (id && !installed[id]) installed[id] = c; });
+        // An update keeps the user's shortcuts and whatever they switched off.
         chosen = chosen.map(function (original) {
-            var c = original, o = overrides[original.internalId];
-            if (o) {
-                c = {}; Object.keys(original).forEach(function (key) { c[key] = original[key]; });
-                c.shortcuts = o.local; c.globalShortcuts = o.global; c.isGlobalShortcut = o.global.length > 0;
+            var id = original.internalId, old = installed[id], o = overrides[id], changes = {}, c = original;
+            var alternative = installed[id === ROUTER ? SECRET : (id === SECRET ? ROUTER : '')];
+            if (!o && old && !(sameShortcuts(old.shortcuts, c.shortcuts) && sameShortcuts(old.globalShortcuts, c.globalShortcuts))) {
+                o = { local: list(old.shortcuts), global: list(old.globalShortcuts) };
+            }
+            if (o) { changes.shortcuts = o.local; changes.globalShortcuts = o.global; changes.isGlobalShortcut = o.global.length > 0; }
+            // Replacing the active protection must not leave the user with none.
+            if (old && old.enable === false && !(alternative && alternative.enable !== false)) {
+                changes.enable = false; keptDisabled.push(id);
+            }
+            if (old && old.isGlobalShortcut === false && list(old.globalShortcuts).length &&
+                    sameShortcuts(old.globalShortcuts, o ? o.global : c.globalShortcuts)) {
+                changes.isGlobalShortcut = false; keptGlobalOff.push(id);
+            }
+            if (Object.keys(changes).length) {
+                c = {};
+                [original, changes].forEach(function (from) { Object.keys(from).forEach(function (key) { c[key] = from[key]; }); });
             }
             if (!c.internalId || selected[c.internalId]) throw new Error('DUPLICATE_IDENTITY');
             selected[c.internalId] = c; return c;
@@ -85,18 +102,20 @@ var CopyQSetupPlan = (function () {
         if (protection) output.unshift(protection);
         var shortcutOwners = {};
         output.forEach(function (c) {
+            if (c.enable === false) return;
             ['shortcuts', 'globalShortcuts'].forEach(function (kind) {
+                if (kind === 'globalShortcuts' && c.isGlobalShortcut === false) return;
                 list(c[kind]).forEach(function (shortcut) {
-                    var key = kind + ':' + String(shortcut).replace(/\s/g,'').toLowerCase();
-                    if (!String(shortcut).length) return;
-                    var prior = shortcutOwners[key];
-                    if (prior && (selected[c.internalId] || selected[prior.internalId])) throw new Error('SHORTCUT_CONFLICT');
+                    var key = kind + ':' + shortcutKey(shortcut), prior = shortcutOwners[key];
+                    if (prior && prior !== c && (selected[c.internalId] || selected[prior.internalId])) {
+                        throw new Error('SHORTCUT_CONFLICT: ' + shortcut + ' is used by "' + prior.name + '" and "' + c.name + '"');
+                    }
                     shortcutOwners[key] = c;
                 });
             });
         });
         return { commands: output, added: added, updated: updated, unchanged: unchanged,
-            replacedProtection: removed, preserved: output.length - chosen.length,
+            replacedProtection: removed, keptDisabled: keptDisabled, keptGlobalOff: keptGlobalOff, preserved: output.length - chosen.length,
             needsRestart: added.indexOf('canonical.undoable-delete-listener') >= 0 || updated.indexOf('canonical.undoable-delete-listener') >= 0 };
     }
     return { expandSelection: expandSelection, plan: plan, commandIdentities: commandIdentities };

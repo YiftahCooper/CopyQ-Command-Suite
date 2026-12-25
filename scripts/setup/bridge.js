@@ -5,12 +5,22 @@
     // Intentional carriage returns in fields are escaped by exportCommands;
     // physical CRs here are Windows INI formatting, including the one before '"'.
     function native(items) { return str(exportCommands(items)).replace(/\r/g, ''); }
+    // CopyQ removes the indentation added by exportCommands only when a script
+    // starts with text. Undo it here for one that starts with an empty line.
+    function fromNative(text) {
+        var items = importCommands(text);
+        items.forEach(function (c) { ['cmd', 'matchCmd'].forEach(function (key) {
+            if (c[key].charAt(0) === '\n') c[key] = c[key].substring(1).replace(/\n    /g, '\n');
+        }); });
+        if (native(items) !== text) throw new Error('COMMAND_ROUNDTRIP_UNSTABLE');
+        return items;
+    }
     function snapshot() {
         var current = commands();
         var identities = CopyQSetupPlan.commandIdentities(current);
         return { native: native(current), inventory: current.map(function (c, index) {
             return { id: identities[index], name: c.name, automatic: !!c.automatic,
-                local: c.shortcuts || [], global: c.globalShortcuts || [] };
+                local: (c.shortcuts || []).filter(String), global: (c.globalShortcuts || []).filter(String) };
         }) };
     }
     if (request.action === 'snapshot') return JSON.stringify(snapshot());
@@ -46,13 +56,15 @@
         } });
         var plan = CopyQSetupPlan.plan(commands(), chosen, function (c) { return native([c]); }, request.shortcuts || {});
         var candidate = native(plan.commands); delete plan.commands;
-        plan.before = native(commands()); plan.candidate = candidate; plan.selected = ids;
+        plan.before = native(commands());
+        // Refuse during review unless both installing and rolling back are exact.
+        fromNative(plan.before); fromNative(candidate);
+        plan.candidate = candidate; plan.selected = ids;
         return JSON.stringify(plan);
     }
     if (request.action === 'apply') {
         if (native(commands()) !== request.expected) throw new Error('COMMAND_STATE_CHANGED');
-        var replacement = importCommands(request.candidate);
-        setCommands(replacement);
+        setCommands(fromNative(request.candidate));
         return JSON.stringify(snapshot());
     }
     throw new Error('UNKNOWN_SETUP_ACTION');

@@ -35,7 +35,7 @@ $profile=if ($ProfilePath) {Read-CopyQSetupProfile $ProfilePath} else {New-CopyQ
 if ($Mode -eq 'Verify') {Test-CopyQSetupInstallation $context $profile | ConvertTo-Json -Depth 8;return}
 $preview=Get-CopyQSetupPreview $context $profile
 if ($Mode -eq 'Preview') {
-    $preview | Select-Object added,updated,unchanged,replacedProtection,preserved,selected,needsRestart,missingDependencies,packageDigest | ConvertTo-Json -Depth 5
+    $preview | Select-Object added,updated,unchanged,replacedProtection,keptDisabled,keptGlobalOff,preserved,selected,needsRestart,missingDependencies,packageDigest | ConvertTo-Json -Depth 5
     return
 }
 if (-not $ConfirmInstall) {throw 'INSTALL_CONFIRMATION_REQUIRED'}

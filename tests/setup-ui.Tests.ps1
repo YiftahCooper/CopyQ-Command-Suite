@@ -74,6 +74,27 @@ Describe 'Plain-language setup results' {
         $blocked.Ready | Should Be $false
         $blocked.Text | Should Match 'Cannot install yet|Tesseract|uncheck'
     }
+    It 'says which commands stay switched off' {
+        $preview=[pscustomobject]@{before='old';candidate='new';added=@();updated=@('canonical.dispatcher','canonical.ocr');unchanged=@();replacedProtection=@();keptDisabled=@('canonical.dispatcher');keptGlobalOff=@('canonical.ocr');preserved=0;selected=@();needsRestart=$false;missingDependencies=@()}
+        $text=(Get-CopyQWizardReview $preview $catalog).Text
+        $text | Should Match 'Stays switched off, as you left it: Clipboard Router'
+        $text | Should Match 'Global shortcut stays switched off, as you left it: Copy Text in Image'
+    }
+    It 'says what state the commands are in after a failed installation: <Rollback>' -TestCases @(
+        @{Rollback='restored';Expected='previous commands were put back'},@{Rollback='not-required';Expected='before any command was changed'},
+        @{Rollback='refused-drift';Expected='match neither.+before\.ini'},@{Rollback='unverified';Expected='could not confirm.+Restore commands'}) {
+        param($Rollback,$Expected)
+        foreach($reason in @('INSTALLED_COMMAND_MISMATCH','COPYQ_TIMEOUT','COMMAND_STATE_CHANGED')){
+            Get-CopyQWizardError "$reason; rollback: $Rollback; recovery receipt: C:\synthetic\receipt.json" | Should Match $Expected
+        }
+    }
+    It 'tells a missing CopyQ from one that is not running, and names a shortcut problem' {
+        Get-CopyQWizardError 'COPYQ_NOT_INSTALLED' | Should Match 'not found on this PC'
+        Get-CopyQWizardError 'COPYQ_REQUEST_FAILED' | Should Match 'Start CopyQ 16'
+        Get-CopyQWizardError 'COPYQ_SCRIPT_FAILED' | Should Not Match 'Cannot reach'
+        Get-CopyQWizardError 'SHORTCUT_CONFLICT: ctrl+z is used by "Mine" and "Undo Delete"' | Should Match 'ctrl\+z is used by "Mine"'
+        Get-CopyQWizardError 'PROFILE_SHORTCUT_INVALID: Ctrl+Fooo' | Should Match 'not valid: Ctrl\+Fooo\.'
+    }
     It 'does not claim success when definitions, helpers or dependency checks failed' {
         foreach($failure in @('definitionsVerified','helpersPassed','dependencyChecksRun','missingDependencies')) {
             $check=@{definitionsVerified=$true;helpersPassed=$true;dependencyChecksRun=$true;missingDependencies=@();helperChecks=@()}
@@ -217,6 +238,43 @@ Describe 'Setup wizard construction' {
             Invoke-WizardButton $view 'Install / update'
             $view.Form.Controls.Find('summaryText',$true)[0].Text | Should Match 'not been reviewed'
         }finally{$view.Form.Dispose()}
+    }
+    It 'keeps any installed shortcut, and checks only what was typed' {
+        $root=Split-Path -Parent $PSScriptRoot
+        Import-Module (Join-Path $root 'modules/CopyQ.Setup.psm1')
+        . (Join-Path $root 'scripts/setup/wizard.ps1')
+        Mock Invoke-CopyQSetupProcess -ModuleName CopyQ.Setup {return 'CopyQ Clipboard Manager v16.0.0'}
+        Mock Invoke-CopyQSetupBridge -ModuleName CopyQ.Setup {
+            if($Request.action -eq 'snapshot'){return @{inventory=@(@{id='canonical.smart-title';local=@('del','ctrl+;','launch (z)');global=@()})}}
+            [pscustomobject]@{before='old';candidate='new';added=@();updated=@('canonical.smart-title');unchanged=@();replacedProtection=@();preserved=37;selected=$Request.ids;needsRestart=$false}
+        }
+        $view=New-CopyQSetupWizard $root
+        try{
+            $row=$view.Grid.Rows | Where-Object Tag -eq 'canonical.smart-title';$row.Cells[0].Value=$true
+            $summary=$view.Form.Controls.Find('summaryText',$true)[0]
+            Invoke-WizardButton $view 'Review changes'
+            $summary.Text | Should Match 'Update: To Title Case'
+            Assert-MockCalled Invoke-CopyQSetupBridge -ModuleName CopyQ.Setup -Scope It -Times 1 -Exactly -ParameterFilter {$Request.action -eq 'preview' -and ($Request.shortcuts['canonical.smart-title'].local -join ' ') -ceq 'del ctrl+; launch (z)'}
+            $row.Cells[2].Value='pgdown; Ctrl+;;Ctrl+,;ctrl++;F9'
+            Invoke-WizardButton $view 'Review changes'
+            Assert-MockCalled Invoke-CopyQSetupBridge -ModuleName CopyQ.Setup -Scope It -Times 1 -Exactly -ParameterFilter {$Request.action -eq 'preview' -and ($Request.shortcuts['canonical.smart-title'].local -join ' ') -ceq 'pgdown Ctrl+; Ctrl+, ctrl++ F9'}
+            $row.Cells[2].Value='Ctrl+Fooo'
+            Invoke-WizardButton $view 'Review changes'
+            $summary.Text | Should Match 'not valid: Ctrl\+Fooo'
+        }finally{$view.Form.Dispose()}
+    }
+    It 'opens the dependency help in a visible window' {
+        $root=Split-Path -Parent $PSScriptRoot
+        Import-Module (Join-Path $root 'modules/CopyQ.Setup.psm1')
+        . (Join-Path $root 'scripts/setup/wizard.ps1')
+        $global:setupHelpCall=$null
+        function global:Start-Process {$global:setupHelpCall=@($args)}
+        $view=New-CopyQSetupWizard $root
+        try{
+            Invoke-WizardButton $view 'Dependency help'
+            $global:setupHelpCall.Count | Should Be 1
+            $global:setupHelpCall[0] | Should Match 'SETUP\.md$'
+        }finally{$view.Form.Dispose();Remove-Item Function:\global:Start-Process;Remove-Variable setupHelpCall -Scope Global}
     }
     It 'inherits current shortcuts on each review, including after opening Advanced' {
         $root=Split-Path -Parent $PSScriptRoot

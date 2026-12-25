@@ -33,7 +33,9 @@ retain protection and report `SAVE_UNAVAILABLE`. See the
 
 ## Before opening it
 
-- Windows and **CopyQ 16.0.0**, running as your normal Windows user.
+- Windows and **CopyQ 16.0.0**, running as your normal Windows user. Setup looks
+  for `copyq.exe` in PATH, then in `Program Files\CopyQ`, then in the per-user
+  folder `%LOCALAPPDATA%\Programs\CopyQ`.
 - [PowerShell 7.2 or newer](https://github.com/PowerShell/PowerShell), available as `pwsh.exe`.
 - Extract the complete downloaded ZIP to a folder; do not run from inside it.
   A complete repository checkout also works: open its `CopyQ-Setup.cmd` directly;
@@ -63,7 +65,12 @@ repository/release. There is no download-and-execute pipeline or telemetry.
    current shortcut (or package default for a new command). Hover over a field
    to see the current value; enter a value only to change it. `-` clears it, and
    semicolons separate multiple shortcuts. Each review reads current settings.
-   `Meta` means the Windows key. Profiles from another package are allowed, but
+   `Meta` means the Windows key. A command you switched off in CopyQ is updated
+   but stays off, and so does a global shortcut you switched off; the review
+   lists both. Switch them on again in CopyQ (F6). Entering a different global
+   shortcut also switches that shortcut on. One exception: if you select a
+   protection command that is off to replace the one that is on, it is switched
+   on, so that you are not left without protection. Profiles from another package are allowed, but
    review warns that the commands come from the current package.
 4. Click **Review changes**. The **Summary** names commands to add or update,
    explains required partners, gives the preserved-command count, and lists
@@ -92,8 +99,9 @@ timed out, this action rechecks the last installation without applying it again.
 
 Each operation normally takes seconds. Errors stop the operation and appear in
 the status area; do not interpret a missing dependency as a working feature.
-Each process input/response wait is limited to 20 seconds. Start CopyQ in the same Windows
-account before retrying a connection failure.
+Each request to CopyQ waits at most 20 seconds for CopyQ to accept it and 20 more
+for the answer. The Python and Tesseract checks run those programs without a time
+limit. Start CopyQ in the same Windows account before retrying a connection failure.
 
 ### Update other commands while leaving translation alone
 
@@ -166,8 +174,9 @@ from your normal Windows account using disposable text.
 
 ## Your reusable profile and personal command backup
 
-**Save profile** saves the selected suite identities, shortcut overrides, package
-digest and optional nonsecret Azure region. **Select installed commands** loads
+**Save profile** saves the selected suite identities, their shortcuts and the package
+digest. It includes an Azure region only if the profile you loaded had one; it does
+not read the region from your Azure configuration. **Select installed commands** loads
 the suite commands and shortcuts actually present in CopyQ; then save the profile.
 The three original Moonlander wrappers without suite IDs are recognized by their
 exact names, expected F13/F19/F22 shortcuts and known wrapper code. Discovery is
@@ -194,11 +203,13 @@ and `receipt.json`. Native exports may contain personal command code; keep these
 private. Receipts contain IDs, hashes and status, not clipboard content or keys.
 
 - `prepared`: backup and candidate are durable; interruption may have happened
-  before or after applying commands. Use Verify, or Restore commands with that receipt.
+  before or after applying commands. Select the same commands and use **Advanced >
+  Check installation again**, or use **Restore commands** with that receipt.
 - `installed`: native readback matched; dependencies or manual feature checks
   may still need attention. Repeating the same install produces `unchanged`.
 - `failed`: the receipt records whether restoration succeeded, was unnecessary,
   could not be verified, or was refused because commands changed independently.
+  The Summary says which of these happened.
 - `restored`: the pre-installation native command set was read back successfully.
 
 **Restore commands** restores the pre-installation set only if the current set

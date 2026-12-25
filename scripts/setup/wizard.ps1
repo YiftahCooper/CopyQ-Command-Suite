@@ -8,6 +8,8 @@ function Get-CopyQWizardReview($Preview, $Catalog) {
         foreach($id in @($Preview.($group[0]))){if($id){$label=if($names.ContainsKey($id)){$names[$id]}else{$id};$lines.Add($group[1]+': '+$label)}}
     }
     if($changed -and -not @($Preview.added+$Preview.updated+$Preview.replacedProtection).Count){$lines.Add('Update the reviewed command ordering.')}
+    foreach($id in @($Preview.keptDisabled)){if($id){$lines.Add('Stays switched off, as you left it: '+$names[$id])}}
+    foreach($id in @($Preview.keptGlobalOff)){if($id){$lines.Add('Global shortcut stays switched off, as you left it: '+$names[$id])}}
     $lines.Add("$($Preview.preserved) other commands stay unchanged.")
     if($Preview.selected -contains 'canonical.undo-delete'){$lines.Add('Undo uses both Move to Trash (Undoable) and Undo Delete; both are selected.')}
     if($Preview.selected -contains 'canonical.show-frequent'){$lines.Add('Show Frequent requires Clipboard Router; both are selected.')}
@@ -42,13 +44,19 @@ function Get-CopyQWizardVerification($Check, [bool] $NeedsRestart) {
 
 function Get-CopyQWizardError([string] $Reason) {
     switch -Regex ($Reason) {
+        '; rollback: restored;' {return 'Installation failed. Your previous commands were put back and checked. Open Technical details for the reason.'}
+        '; rollback: not-required;' {return 'Installation failed before any command was changed. Your commands are as they were. Open Technical details for the reason.'}
+        '; rollback: refused-drift;' {return 'Installation failed, and the commands now in CopyQ match neither your previous set nor the new one, so Setup left them alone. Check them in CopyQ (F6). Your previous commands are saved in before.ini, next to the receipt named in Technical details.'}
+        '; rollback: unverified;' {return 'Installation failed, and Setup could not confirm which commands CopyQ has now. Make sure CopyQ is running, then use Advanced > Restore commands with the receipt named in Technical details.'}
         'NO_COMMANDS_SELECTED' {return 'Choose at least one command to install or update, then click Review changes.'}
         'REVIEW_REQUIRED' {return 'This selection has not been reviewed. Click Review changes before installing.'}
-        'COPYQ_REQUEST_FAILED|COPYQ_TIMEOUT|COPYQ_NOT_INSTALLED' {return 'Cannot reach CopyQ. Start CopyQ 16 as your normal Windows user, then try Review changes again.'}
+        'COPYQ_NOT_INSTALLED' {return 'CopyQ was not found on this PC. Install CopyQ 16.0.0 and start it, then click Review changes. If it is installed in an unusual folder, add that folder to PATH and open Setup again.'}
+        'COPYQ_REQUEST_FAILED|COPYQ_TIMEOUT' {return 'Cannot reach CopyQ. Start CopyQ 16 as your normal Windows user, then try Review changes again.'}
         'COPYQ_16_REQUIRED' {return 'This package requires CopyQ 16.0.0. Check the installed CopyQ version before continuing.'}
         'PROTECTION_CONFLICT' {return 'Choose either Clipboard Router or Secret Protection (Standalone), not both. Show Frequent requires the router.'}
-        'PROFILE_SHORTCUT_INVALID' {return "A shortcut is not valid. In Advanced, use a shortcut such as Ctrl+Shift+T, or '-' to clear it."}
-        'SHORTCUT_CONFLICT' {return 'A selected shortcut is already owned by another command. Change it in Advanced or uncheck that command, then review again.'}
+        'PROFILE_SHORTCUT_INVALID' {return "A shortcut is not valid$(if($Reason -match 'INVALID: (.+)'){': '+$Matches[1]}). In Advanced, use a shortcut such as Ctrl+Shift+T, or '-' to clear it."}
+        'SHORTCUT_CONFLICT' {return "Two commands would share a shortcut$(if($Reason -match 'CONFLICT: (.+)'){': '+$Matches[1]}). Change the selected command's shortcut in Advanced or uncheck it, then review again."}
+        'COMMAND_ROUNDTRIP_UNSTABLE' {return 'CopyQ cannot export and reload the commands without changing one of them, so Setup stopped before changing anything.'}
         'COMMAND_STATE_CHANGED|PACKAGE_CHANGED' {return 'Commands or package files changed after review. Review the changes again before trying to install.'}
         'NAME_CONFLICT|DUPLICATE_IDENTITY' {return 'A command name or identity conflicts with another installed command. Resolve the duplicate in CopyQ (F6), then review again.'}
         'UNKNOWN_COMMAND' {return 'The saved selection includes a command not present in this package. Choose commands from the list instead.'}
@@ -170,6 +178,8 @@ function New-CopyQSetupWizard([string] $Root, $InitialProfile) {
         $ui.Loading=$true
         try{foreach($row in $grid.Rows){if([string]$row.Tag -in $required){$row.Cells[0].Value=$true}}}finally{$ui.Loading=$false}
         $ids=@();$overrides=@{}
+        # A semicolon straight after a modifier, as in Ctrl+;, is the key itself.
+        $separator='(?<!(?:Ctrl|Alt|Shift|Meta|Num)\+);'
         foreach ($row in $grid.Rows) {
             if (-not $row.Cells[0].Value) {continue}
             $id=[string]$row.Tag;$ids+=$id
@@ -185,8 +195,8 @@ function New-CopyQSetupWizard([string] $Root, $InitialProfile) {
                 if($ui.Installed.ContainsKey($id)){$defaults=@{local=@($ui.Installed[$id].local);global=@($ui.Installed[$id].global)}}
                 # Capture the entire conditional output as an array: PowerShell
                 # otherwise unwraps one shortcut to a string and zero to null.
-                if ($local) {$defaults.local=@(if ($local -ne '-') {$local.Split(';') | ForEach-Object {$_.Trim()}})}
-                if ($global) {$defaults.global=@(if ($global -ne '-') {$global.Split(';') | ForEach-Object {$_.Trim()}})}
+                if ($local) {$defaults.local=@(if ($local -ne '-') {$local -split $separator | ForEach-Object {$_.Trim()}});Assert-CopyQSetupShortcut $defaults.local}
+                if ($global) {$defaults.global=@(if ($global -ne '-') {$global -split $separator | ForEach-Object {$_.Trim()}});Assert-CopyQSetupShortcut $defaults.global}
                 $overrides[$id]=$defaults
             }
         }
@@ -240,7 +250,7 @@ function New-CopyQSetupWizard([string] $Root, $InitialProfile) {
         $profile=& $readProfile;$preview=Get-CopyQSetupPreview (& $connect) $profile;$ui.Preview=$preview
         $ui.Review=& $ui.FormatReview $preview $package.Catalog;$ui.ReviewProfile=$profile
         $status.Text=$ui.Review.Text
-        $details.Text=($preview | Select-Object added,updated,unchanged,replacedProtection,preserved,selected,needsRestart,missingDependencies | ConvertTo-Json -Depth 5)
+        $details.Text=($preview | Select-Object added,updated,unchanged,replacedProtection,keptDisabled,keptGlobalOff,preserved,selected,needsRestart,missingDependencies | ConvertTo-Json -Depth 5)
         if($profile.packageDigest -and $profile.packageDigest -ne $package.Digest){$status.AppendText("`r`nProfile came from a different package version. The listed changes use this downloaded package.")}
     }.GetNewClosure()
     $actions['Install / update']={
@@ -286,7 +296,7 @@ function New-CopyQSetupWizard([string] $Root, $InitialProfile) {
         $form.Hide()
         try {& (Join-Path $Root 'scripts/Install-CopyQTranslation.ps1') -Region $ui.Region -ReuseExistingCredential:$reuse | Out-Null;$status.Text='Azure helper configured. Existing key retained when available. Run Translate to English on disposable text to verify the service.'} finally {$form.Show()}
     }.GetNewClosure()
-    $actions['Dependency help']={Start-Process (Join-Path $Root 'docs/SETUP.md') -WindowStyle Hidden}.GetNewClosure()
+    $actions['Dependency help']={Start-Process (Join-Path $Root 'docs/SETUP.md')}.GetNewClosure()
     $mainActions=@('Uncheck all','Select installed commands','Review changes','Install / update')
     $orderedActions=@($mainActions)+@($actions.Keys | Where-Object {$_ -notin $mainActions})
     foreach($label in $orderedActions) {

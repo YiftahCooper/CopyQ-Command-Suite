@@ -22,22 +22,22 @@ function Resolve-DependencyPath {
     return $null
 }
 
-$copyqPath = Resolve-DependencyPath -Names @('copyq.exe') -Fallbacks @((Join-Path $ProgramFiles 'CopyQ\copyq.exe'))
-$markedPath = Resolve-DependencyPath -Names @('marked.cmd', 'marked') -Fallbacks @((Join-Path $AppData 'npm\marked.cmd'))
+$copyqPath = Resolve-DependencyPath -Names @('copyq.exe') -Fallbacks @((Join-Path $ProgramFiles 'CopyQ\copyq.exe'), (Join-Path $LocalAppData 'Programs\CopyQ\copyq.exe'))
+$markedPath = Resolve-DependencyPath -Names @('marked.cmd') -Fallbacks @((Join-Path $AppData 'npm\marked.cmd'))
 $pwshPath = Resolve-DependencyPath -Names @('pwsh.exe', 'pwsh') -Fallbacks @((Join-Path $ProgramFiles 'PowerShell\7\pwsh.exe'))
 $tesseractPath = Resolve-DependencyPath -Names @('tesseract.exe', 'tesseract') -Fallbacks @((Join-Path $ProgramFiles 'Tesseract-OCR\tesseract.exe'))
 
-$pythonCommand = Get-Command py.exe -ErrorAction SilentlyContinue
-$pythonArguments = @('-3')
-if (-not $pythonCommand) {
-    $pythonCommand = Get-Command python.exe -ErrorAction SilentlyContinue
-    $pythonArguments = @()
-}
-$pythonPath = if ($pythonCommand) { $pythonCommand.Source } else { $null }
+# Highlight Code runs py.exe -3 first and python.exe if that fails. Report the
+# interpreter that has Pygments, or else the first one found.
+$pythonPath = $null
 $pygments = $false
-if ($pythonPath) {
-    & $pythonPath @pythonArguments -c 'import pygments' 2>$null
-    $pygments = $LASTEXITCODE -eq 0
+foreach ($candidate in @(@{ Name = 'py.exe'; Arguments = @('-3') }, @{ Name = 'python.exe'; Arguments = @() })) {
+    $command = Get-Command $candidate.Name -ErrorAction SilentlyContinue
+    if (-not $command) { continue }
+    if (-not $pythonPath) { $pythonPath = $command.Source }
+    $arguments = $candidate.Arguments
+    & $command.Source @arguments -c 'import pygments' 2>$null
+    if ($LASTEXITCODE -eq 0) { $pythonPath = $command.Source; $pygments = $true; break }
 }
 
 $languages = @()
