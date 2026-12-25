@@ -3,7 +3,7 @@
 ## Unreleased
 
 - New Setup window. It opens by saying how many updates are ready, and one button updates everything you have. Each command shows how to use it, whether it is up to date and the date and time it last changed; sort by any of these. **Check for updates** also asks GitHub for a newer version and can fetch it. One question before an installation names every change, **Undo the last installation** needs no file, and rarely used actions moved into **More**.
-- Remove Translate to English. Updating everything also removes it from CopyQ; a key saved for it stays where it is, under `%LOCALAPPDATA%\CopyQCommandSuite\translation`.
+- Remove Translate to English. Updating everything also removes it from CopyQ; files saved for it stay until you delete them: the key in `%LOCALAPPDATA%\CopyQTranslation` and the helper scripts in `%LOCALAPPDATA%\CopyQCommandSuite\translation`.
 - Save Git commit IDs (40 hexadecimal characters) and file names such as `Report2024.pdf` when they are copied alone. UUIDs and other key-like values are still left out.
 - Install the same code from a Git copy with Windows line endings as from any other copy, and do not call a command outdated for those line endings or for the way CopyQ writes its shortcut.
 - Check copies that reach CopyQ without their plain text, which were saved unredacted, unsorted and without a notification. Both protection options take the text from the clipboard or from the captured HTML first, and leave a copy out with `SECRET_CHECK_FAILED` if the check itself fails.
