@@ -265,7 +265,13 @@ Describe 'Isolated CopyQ 16 runtime acceptance' {
             @{Text=('Z9' + ('q' * 148)); Accepted=$false},
             @{Text=('Z9' + ('q' * 149)); Accepted=$true; Stored=('Z9' + ('q' * 149)); Destination='Password Boundary Test'},
             @{Text=('sk-' + ('q' * 180)); Accepted=$false},
-            @{Text='{"password":"ExamplePass123!","ok":true}'; Accepted=$true; Stored='{"password":"[REDACTED]","ok":true}'; Destination='Artifacts'}
+            @{Text='{"password":"ExamplePass123!","ok":true}'; Accepted=$true; Stored='{"password":"[REDACTED]","ok":true}'; Destination='Artifacts'},
+            @{Text='const token = getToken();'; Accepted=$true; Stored='const token = getToken();'; Destination='Code'},
+            @{Text='token = getTokenFromStore()'; Accepted=$true; Stored='token = getTokenFromStore()'; Destination='Password Boundary Test'},
+            @{Text='def login(user, password: str) -> bool:'; Accepted=$true; Stored='def login(user, password: str) -> bool:'; Destination='Code'},
+            @{Text="const user = name;`nconst apiKey = `"abc123def456ghi789`";"; Accepted=$true; Stored="const user = name;`nconst apiKey = `"[REDACTED]`";"; Destination='Code'},
+            @{Text="host: db`npassword: Tr0ub4dor&3"; Accepted=$true; Stored="host: db`npassword: [REDACTED]"; Destination='Password Boundary Test'},
+            @{Text='DB_PASSWORD=hunter2hunter2'; Accepted=$false}
         )
         foreach ($case in $cases) {
             $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($case.Text))
@@ -379,7 +385,7 @@ testRealAction('copyq:\n'+prelude+worker+'\n'+ending);
         $baselineEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($baseline))
         try {
             Invoke-IsolatedEval "var transport=commands().filter(function(c){return c.name==='Test notification transport';});setCommands(importCommands(str(fromBase64('$alternative'))).concat(transport));'READY'" | Should Be 'READY'
-            foreach ($sample in @('https://example.test/standalone', 'const plain = 1;', 'ordinary text')) {
+            foreach ($sample in @('https://example.test/standalone', 'const plain = 1;', 'ordinary text', 'const token = getToken();', 'token = getTokenFromStore()', 'if (token === null) return;')) {
                 $sampleEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sample))
                 $result = Invoke-IsolatedEval "var before=settings('frequent_usage_counts_v3');setData(mimeText,fromBase64('$sampleEncoded'));setData(mimeOutputTab,'Standalone Test');var accepted=runAutomaticCommands();if(accepted)saveData();tab('Standalone Test');JSON.stringify({text:str(read(mimeText,0)),destination:str(data(mimeOutputTab)),sameFrequency:before===settings('frequent_usage_counts_v3')})" | ConvertFrom-Json
                 $result.text | Should Be $sample
@@ -387,6 +393,7 @@ testRealAction('copyq:\n'+prelude+worker+'\n'+ending);
                 $result.sameFrequency | Should Be $true
             }
             Invoke-IsolatedEval "setData(mimeText,'Use ghp_' + Array(37).join('a'));setData(mimeHtml,'alternate credential');setData(mimeOutputTab,'Standalone Test');if(runAutomaticCommands())saveData();tab('Standalone Test');str(read(mimeText,0))" | Should Be 'Use [REDACTED]'
+            Invoke-IsolatedEval "setData(mimeText,'HOST=db\nDB_PASSWORD=hunter2hunter2');setData(mimeOutputTab,'Standalone Test');if(runAutomaticCommands())saveData();tab('Standalone Test');str(read(mimeText,0))" | Should Be "HOST=db`nDB_PASSWORD=[REDACTED]"
             Invoke-IsolatedEval "tab('Standalone Test');String(Object.keys(getItem(0)).indexOf(mimeHtml))" | Should Be '-1'
             Invoke-IsolatedEval "setData(mimeText,'ghp_'+Array(37).join('b'));String(runAutomaticCommands())" | Should Be 'false'
             Invoke-IsolatedEval "setData('Clipboard Viewer Ignore','1');String(runAutomaticCommands())" | Should Be 'false'

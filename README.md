@@ -200,7 +200,7 @@ Both protection options check new copies before saving them to CopyQ history.
 - **Text containing a recognized secret:** the text is saved with that part replaced by `[REDACTED]`, with a `SECRET_REDACTED` notification.
 - **Text with nothing detected:** it is saved normally, without a secret notification.
 
-For example, a block containing `"api_key":"..."` can be saved with the key redacted while an ordinary `"fixtureId":"..."` value stays intact. Password-manager instructions to hide a copied value are also respected.
+For example, a block containing `"api_key":"..."` can be saved with the key redacted while an ordinary `"fixtureId":"..."` value stays intact. Source code such as `const token = getToken();` or `password: string;` names a credential without containing one, so it is saved as copied. Password-manager instructions to hide a copied value are also respected.
 
 ### Original paste versus redacted paste
 
@@ -231,6 +231,14 @@ Secret detection uses patterns, not knowledge of which values really grant acces
 Bare UUIDs and hexadecimal strings of 32–128 characters are treated as possible keys and excluded. A password-shaped standalone string of **10–150 characters**, with no spaces and a mix of letter cases or digits, can also be excluded. Ordinary words such as `Collegiate`, paths, and version numbers have exceptions. The length limit applies to password guessing; recognized token formats and labelled secrets can be longer.
 
 Inside larger documents, UUIDs and hashes are kept unless they appear in a recognized credential field or format. Normal URLs are also kept, including random-looking IDs. Recognizable URL credentials—such as a password in the address, an `api_key` or `access_token` parameter, or a private Google Calendar feed token—are redacted. A redacted link may no longer work.
+
+After a name such as `password`, `token` or `api_key`:
+
+- **A value in quotes** is always redacted, including harmless text such as `password: "Enter your password"`. Comparisons such as `token === "abc"` are left alone.
+- **A value without quotes** is kept when it is clearly code: a call, a type, `null`, a lookup such as `config.auth.token`, or a reference such as `$TOKEN`.
+- **A plain word that could be either**, such as `password: letmein`, is kept only when most of the copied text looks like code. In settings files, logs, notes, shell assignments and lines copied alone, it is redacted.
+
+A real password that looks like an ordinary word or variable name can therefore remain in saved code. Random-looking values are still redacted there, though an occasional letters-only one can pass for a name.
 
 Protection applies to **new copies**. It does not clean old history, trash, exports, or backups, and it does not control Windows clipboard history or other clipboard managers. A confirmed unredacted save has the same lifetime as any other stored item and can enter trash or backups. To remove a sensitive stored item immediately, delete it from its tab and from `(trash)` too.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Save source code as copied when a name such as `token` or `password` is followed by code instead of a secret: calls, types, `null`, comparisons, `:=`, references and parameters. Single lines such as `token = getTokenFromStore()` and `max_tokens=4096` are no longer dropped. Unquoted secrets in settings, logs and shell assignments stay redacted, and quoted secrets after `:=`, `=>` and type annotations, which were previously missed, are now redacted. Add regressions for both protection options.
+
 - Route bare nameservers and other hostnames with common domain endings to `&URLs`, including a list copied together. Keep the original text and apply the existing secret checks first.
 
 - Simplify setup into choose, review, and install-with-automatic-checking. Start with nothing selected; distinguish installed status from requested changes, describe each command, retain installed shortcuts automatically, and keep presets/maintenance controls under Advanced. Show human-readable results and next steps, gate installation on a current successful review, keep diagnostics secondary, and allow checks to be retried without reinstalling. Request a restart only when the Undo listener is actually added or updated.

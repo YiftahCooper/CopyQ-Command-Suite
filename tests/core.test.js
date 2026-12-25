@@ -125,6 +125,101 @@ test("mixed text is stored redacted, while standalone secrets and conceal metada
   assert.equal(result.frequencyEligible, false);
   assert.equal(core.route({ text: "Note " + token, formats: ["image/png"] }).redactedText, "Note [REDACTED]");
 });
+test("source code is stored exactly as copied when no literal secret follows a credential name", () => {
+  const unchanged = [
+    "const token = getToken();", "password: string;", "if (token === null) return;", "token := getToken()",
+    'if (token == "abc")', "token: str = None", "def login(user, password: str) -> bool:",
+    "const password = process.env.DB_PASSWORD;",
+    // Single lines that used to be dropped from history altogether.
+    "token = getTokenFromStore()", "password = getpass.getpass()", "token=getTokenFromStore()", "max_tokens=4096",
+    'document.getElementById("main")',
+    // Calls, awaits, constructors, lookups and property access.
+    "const token = await fetchToken(userId, scope);", "token = new AuthToken(user)", 'api_key = os.environ["API_KEY"]',
+    "$token = $request->input('token');", "self.password = password", "this.token = token;",
+    "const secret = config.auth.secret;", "token = response.data.token", "connect(user=user, password=password)",
+    "connect(\n    user=user,\n    password=password,\n    api_key=api_key\n)",
+    // A colon or equals sign that does not introduce a value.
+    'if not password:\n    raise ValueError("missing")', "case token:\n  return next();", "tokens.map(token => token.id);",
+    "let t = Token::new();", 'if [[ $token =~ ^abc ]]; then', "if (typeof token === 'string') use(token);",
+    // Types and signatures.
+    "interface Login {\n  user: string;\n  password: string | null;\n  token?: Token;\n}",
+    "fn login(user: &str, password: &str) -> Result<Token> {", "password: Optional[str] = None",
+    "async function login(password: string, token: AuthToken) {}",
+    // The credential name is text inside a string, and the next quote closes that string.
+    'password = input("Password: ")', 'console.log("token: " + token);\nshow("done");',
+    "secret = getpass('Secret: ')\nname = 'demo'", 'print(f"token: {token}")', 'throw new Error("Invalid token: expired");',
+    // Ambiguous plain names are kept inside something that is plainly code.
+    "def ask():\n    password = value\n    return password", "const options = {\n  user: name,\n  password: pw,\n  token\n};\nconnect(options);",
+    // References and placeholders, not values.
+    "TOKEN=$GITHUB_TOKEN", "token=$1", "password: ${{ secrets.DB_PASSWORD }}", "TOKEN=$(cat token.txt)",
+    'curl -H "Authorization: Bearer $TOKEN" https://example.test/', "const h = `Authorization: Bearer ${token}`;",
+    "fetch(`https://example.test/?token=${token}`);", "password: !secret wifi_password", "<label>Password:</label>",
+    "secret:\n  name: demo", '{"token":null,"secret":true}',
+    'ok = (\n  token == "("\n)', 'token_types = ["access_token", "refresh_token"]', 'const url = "/login?token=%s";',
+    "export RESTIC_PASSWORD_FILE=$HOME/.config/backup/key", "print(f'token={len(tokens)}')", "npm_config_allow_same_version=true",
+    "const TOKEN = /\\bfoo\\(|\\.bar\\(/;", 'print(f"password={password!r}")', 'secret_patterns = ["^{name}::", "two words"]',
+    "def check(user, password=_UNSET):", "secret=${secret//[[:space:]]/}", "echo API_KEY=[hidden]", "class Usage:\n    token_count: int = 0", "# an odd ` mark\ndef check(user, password=_UNSET):\n    return user",
+  ];
+  for (const text of unchanged) {
+    const result = core.route({ text });
+    assert.equal(result.redactedText, undefined, text);
+    assert.notEqual(result.action, "ignored", text);
+    assert.equal(result.frequencyEligible, true, text);
+  }
+});
+
+test("literal secrets are still hidden in settings, logs and code", () => {
+  const code = "import os\n\ndef connect():\n    ";
+  for (const [text, expected] of [
+    ["host: db\npassword: Tr0ub4dor&3\nport: 5432", "host: db\npassword: [REDACTED]\nport: 5432"],
+    ["HOST=db\nDB_PASSWORD=hunter2hunter2\nPORT=1", "HOST=db\nDB_PASSWORD=[REDACTED]\nPORT=1"],
+    ["user: bob\npassword: letmein", "user: bob\npassword: [REDACTED]"],
+    ["[client]\nuser = bob\npassword = letmein", "[client]\nuser = bob\npassword = [REDACTED]"],
+    ["2026-01-02 10:00:00 INFO login user=bob token=abcdef done", "2026-01-02 10:00:00 INFO login user=bob token=[REDACTED] done"],
+    ["Data Source=db;User=sa;Password=letmein;", "Data Source=db;User=sa;Password=[REDACTED];"],
+    ["password: MyDog(rex", "password: [REDACTED]"],
+    ["password: Tr0ub4dor(3)", "password: [REDACTED]"],
+    ["password: \u05e1\u05d9\u05e1\u05de\u05d4", "password: [REDACTED]"],
+    ["Password:\nhunter2", "Password:\n[REDACTED]"],
+    ["# settings\nPASSWORD==abc123", "# settings\nPASSWORD=[REDACTED]"],
+    // A shell script is code, but its unquoted values are literal text.
+    ['#!/bin/sh\nexport DB_PASSWORD=letmein\nif [ -z "$1" ]; then run_job; fi\nstop_job;', '#!/bin/sh\nexport DB_PASSWORD=[REDACTED]\nif [ -z "$1" ]; then run_job; fi\nstop_job;'],
+    // Quoted values, in every way that languages introduce them.
+    ['const apiKey = "abc123def456ghi789";', 'const apiKey = "[REDACTED]";'],
+    [code + 'password = "letmein"', code + 'password = "[REDACTED]"'],
+    [code + 'password: str = "letmein"', code + 'password: str = "[REDACTED]"'],
+    [code + 'password = b"letmein"', code + 'password = b"[REDACTED]"'],
+    ['password := "letmein"', 'password := "[REDACTED]"'],
+    ["'password' => 'letmein',", "'password' => '[REDACTED]',"],
+    ["const token = `letmein`;", "const token = `[REDACTED]`;"],
+    ['login(token=wrap(password="letmein"))', 'login(token=wrap(password="[REDACTED]"))'],
+    ["Here's the users' password: 'letmein'", "Here's the users' password: '[REDACTED]'"],
+    // Random-looking text is not mistaken for a name or a harmless argument.
+    [code + "token = a1b2c3d4e5f6", code + "token = [REDACTED]"],
+    [code + 'password = b64decode("aHVudGVyMmh1bnRlcjI=")', code + 'password = b64decode("[REDACTED]")'],
+    ['echo "TOKEN=letmein" > .env', 'echo "TOKEN=[REDACTED]" > .env'],
+    ['const options = { password: ["letmein"] };', 'const options = { password: ["[REDACTED]"] };'],
+    ["start();\n// password: hunter22\nstop();", "start();\n// password: [REDACTED]\nstop();"],
+    ["start();\nrun();\nstop();\n\npassword: QxTrbZkWnLpVdm\n", "start();\nrun();\nstop();\n\npassword: [REDACTED]\n"],
+    ["Use npm_" + "a1B2".repeat(9), "Use [REDACTED]"],
+    ['connect("Server=db;Password=letmein;");', 'connect("Server=db;Password=[REDACTED];");'],
+  ]) {
+    const result = core.route({ text });
+    assert.equal(result.redactedText, expected, text);
+    assert.equal(core.redactSecrets(expected).text, expected, "redaction must be idempotent: " + expected);
+  }
+  for (const text of ["DB_PASSWORD=hunter2hunter2", "token = abcdef123456", "pass=12345678", "rAnDoMlEtTeRs", "aB3xK9(q7Lm2Z)", 'setKey("aB3xK9q7Lm2Z")']) {
+    assert.equal(core.route({ text }).action, "ignored", text);
+  }
+});
+
+test("secret checks stay fast on one very long line", () => {
+  const text = JSON.stringify(Array.from({ length: 20000 }, (_, i) => ({ id: "record-" + i, token: null, note: "it's fine" })));
+  const started = process.hrtime.bigint();
+  assert.equal(core.redactSecrets(text).text, text);
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 3000);
+});
+
 const { commandIdentity, mergeCommands } = require("../src/merge");
 const { findDuplicates } = require("../src/inventory");
 const { buildCandidate, stableStringify } = require("../src/commands");
